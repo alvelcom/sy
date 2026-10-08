@@ -1,0 +1,49 @@
+#!/usr/bin/env sysh
+
+fn stringify $list {
+    for $item in $list {
+        if $item.t == "Str" {
+            put $item.c
+        } else if $item.t == "Space" {
+            put " "
+        } else if $item.t == "Code" {
+            put $item.c[1]
+        } else {
+            panic Unknown type $item.t
+        }
+    } | concat
+}
+
+fn main $name {
+    $input := >> from json
+
+    $headers := new hashmap
+    $links := new hashmap
+
+    fn gather links $para {
+        for $item in $para {
+            if $item.t == "Str" or $item.t == "Space" or $item.t == "Code" {
+                # no links there
+            } else if $item.t == "Link" {
+                $url := $item.c[2][0]
+                if $url:runes[0] == "#" {
+                    $url = $name + $url
+                }
+                $links[$url][] = stringify $item.c[1]
+            }
+        }
+    }
+
+    for $b in $input.blocks {
+        if $b.t == "Header" {
+            $url := $name + "#" + $b.c[1][0]
+            $headers[$url] = stringify $b.c[2]
+        } else if $b.t == "Para" {
+            gather links $b.c
+        }
+    }
+    put {
+        sections: $headers,
+        links: $links,
+    }
+}

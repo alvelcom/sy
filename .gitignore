@@ -1,0 +1,8 @@
+*.o
+*.a
+sysh
+*.gz
+*.perf
+pkg.deps
+collapsed
+__pycache__

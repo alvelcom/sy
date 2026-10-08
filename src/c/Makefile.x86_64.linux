@@ -1,0 +1,6 @@
+COMPILER = gcc
+SED      = sed
+CC       = gcc
+MAKE     = make
+
+CFLAGS_PLATFORM = -march=x86-64-v2 -maes -D_GNU_SOURCE 

@@ -1,0 +1,1943 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2024-2026 Pavel Khusainov
+
+#include <errno.h>
+#include <fcntl.h>
+#include <math.h>
+#include <pthread.h>
+#include <string.h>
+#include <sys/param.h>
+#include <sys/resource.h>
+#include <unistd.h>
+
+#include "core/buffered_io.h"
+#include "core/defer.h"
+#include "core/error.h"
+#include "core/freer.h"
+#include "core/reflection.h"
+
+#include "ast/printer.h"
+#include "asteval/eval.h"
+#include "vm/vtype_ops.h"
+#include "vm/type_error.h"
+#include "vm/type_accessors_proto.h"
+
+typedef struct {
+    ValueType left, right;
+    BinOperation op;
+} BinaryOpCache;
+TYPE_INFO_PROTO(BinaryOpCache);
+TYPE_INFO(BinaryOpCache);
+
+static Value expression(VM *vm, NodeExpr expr);
+static Error match(VM *vm, NodeExpr expr, CONSUME Value v);
+static Error selUpdate(
+    VM *vm, enum ExprOperator mutOp, NodeSel *sel, CONSUME Value right
+);
+static Value selRead(VM *vm, NodeSel *sel);
+static Value convert(VM *vm, CONSUME Value in, NodeConvert *node);
+
+Error EvalWord(VM *vm, MemValue *out, NodeWord w);
+
+// enrich an error with a stack trace
+static always_inline Error enrich(VM *vm, SourceRange range, Error err) {
+    if (likely(!err.tab)) {
+        return NoError;
+    }
+    if (err.tab == &VMStackTraceError
+        || err.tab == &ErrorsError
+        || err.tab == &VMContinueError
+        || err.tab == &VMBreakError
+        || err.tab == &VMReturnError
+    ) {
+        return err;
+    }
+    vm->fakePC = MkSourceRange(range);
+    return MkStackTrace(vm, err);
+}
+
+static always_inline Value enrichValue(VM *vm, SourceRange range, Value value) {
+    Error err = AS(value, Error);
+    if (unlikely(err.tab)) {
+        return PackIface(enrich(vm, range, err));
+    }
+    return value;
+}
+
+/*
+ * Statements
+ */
+
+static Error applyMutOperation(
+    VM *vm, enum ExprOperator mutOp,
+    MemValue *left, CONSUME Value right
+) {
+    if (mutOp == ONull) {
+        MSet(left, right);
+        return NoError;
+    }
+    if (mutOp == ORecover) {
+        if (VType(left->v) == VNull) {
+            MSet(left, right);
+        } else {
+            VRelease(right);
+        }
+        return NoError;
+    }
+
+    MutOperation op = LookupMutOperaton(mutOp, VType(left->v), VType(right));
+    if (op == NULL) {
+        VRelease(right);
+
+        return Errorf(
+            "binop",
+            "Augmented assign '%s=' is not defined for %s and %s",
+            IDX(AssignOps, mutOp).text,
+            VTypeName(left->v), VTypeName(right)
+        );
+    }
+    return op(vm->zone, left, right);
+}
+
+static Error augmentedAssign(VM *vm, NodeAssign *assign, ExValues right) {
+    OpDef opDef = IDX(AssignOps, assign->op);
+
+    if (right.len != 1) {
+        MCleanAll(E2Ms(right));
+        return Errorf(
+            "assign",
+            "operator '%s=' expects exactly one argument on the right (got %zd)",
+            opDef.text, ExValuesLen(right)
+        );
+    }
+
+    assert(assign->left.len == 1);
+    NodeExpr left = assign->left.a[0];
+
+    switch (left.type) {
+    case NVar: {
+        VarRef var = FollowVarLoc(vm, assign->left.a[0].var->base.interp);
+        if (var.mu) NSyncMuLock(var.mu);
+        Error err = applyMutOperation(vm, assign->op, var.mem, right.a[0].v);
+        if (var.mu) NSyncMuUnlock(var.mu);
+        return enrich(vm, assign->base.range, err);
+    }
+
+    case NSel:
+        return selUpdate(vm, assign->op, left.sel, right.a[0].v);
+
+    default:
+    }
+    Panicf("not reachable");
+}
+
+static Error assignAssign(VM *vm, NodeAssign *assign, ExValues right) {
+    if (IsThreadCanceled()) {
+        MCleanAll(E2Ms(right));
+        return enrich(vm, assign->base.range, ErrInterrupted);
+    }
+
+    if (assign->op) {
+        return augmentedAssign(vm, assign, right);
+    }
+
+    DEFINE_LOCAL_SLICE(ExValues, left, assign->left.len + 1)
+
+    for (i32 i = 0; i < assign->left.len; i++) {
+        if (assign->left.a[i].type == NExpand) {
+            APPEND_LOCAL(left, (MemValue){{ .type = VExpand }});
+        }
+        APPEND_LOCAL(left, (MemValue){});
+    }
+
+    Error err = ExValuesAssign(vm->zone, left, right);
+    if (err.tab) {
+        return enrich(vm, assign->base.range, err);
+    }
+
+    for (i32 i = 0, j = 0; i < assign->left.len; i++, j++) {
+        NodeExpr leftAST = assign->left.a[i];
+        if (leftAST.type == NExpand) {
+            leftAST = leftAST.expand->expr;
+            j++;
+        }
+
+        TRY(match(vm, leftAST, MTake(&IDX(left, j))));
+    }
+
+    return NoError;
+}
+
+
+static Error assignCmd(VM *vm, NodeAssign *assign) {
+    struct {
+        ARC1 arc;
+        Capture c;
+    } *out = NEW(*out);
+    out->c = (Capture){};
+    out->arc = MkARC(true, 1, MkIface(CaptureFreer, &out->c));
+    defer { ARCFree(&out->arc.arc); }
+
+    Sink saved = {};
+    SinkSaveState(&vm->out, &saved);
+    defer { SinkRestoreState(&vm->out, &saved); }
+    vm->out.imp = MkIface(CaptureSinkImp, &out->c);
+    vm->out.arc = &out->arc.arc;
+    
+    Error err = EvalCmd(vm, assign->rightCmd);
+    ExValues right = CaptureFinalize(&out->c);
+    if (err.tab) {
+        MCleanAll(E2Ms(right));
+        return err;
+    }
+    
+    return assignAssign(vm, assign, right);
+}
+
+static Error assignExpr(VM *vm, NodeAssign *assign) {
+    DEFINE_LOCAL_SLICE(ExValues, right, 2 * assign->right.len)
+
+    for (i32 i = 0; i < assign->right.len; i++) {
+        NodeExpr expr = assign->right.a[i];
+        if (expr.type == NExpand) {
+            APPEND_LOCAL(right, (MemValue){{ .type = VExpand }});
+            expr = expr.expand->expr;
+        }
+        APPEND_LOCAL(right, (MemValue){});
+        Error err = EvalExpr(vm, &LAST(right), expr);
+        if (err.tab) {
+            MCleanAll(E2Ms(right));
+            return err;
+        }
+    }
+
+    return assignAssign(vm, assign, right);
+}
+
+static Error assign(VM *vm, NodeAssign *assign) {
+    return (assign->rightCmd.type ? assignCmd : assignExpr)(vm, assign);
+}
+
+Error EvalStmts(VM *vm, NodeStmts stmts) {
+    for (i32 i = 0; i < stmts.len; i++) {
+        if (IsThreadCanceled()) {
+            return ErrInterrupted;
+        }
+        Error err = EvalStmt(vm, stmts.a[i]);
+        if (err.tab) {
+            return err;
+        }
+    }
+    return NoError;
+}
+
+Error EvalStmt(VM *vm, NodeStmt stmt) {
+    switch (stmt.type) {
+    case NCmdStmt: return EvalCmd(vm, stmt.cmdStmt->cmd);
+    case NAssign:  return assign(vm, stmt.assign);
+    case NFunc:   return NoError;
+    case NImport: return NoError;
+    default:
+        PANICF("Node '%t' is not implemented", (MkIface(NodeFormatter, &stmt._node)));
+        return (Error){};
+    }
+}
+
+/*
+ * Commands
+ */
+static Error exec_(VM *vm, NodeExec *);
+static Error run(VM *vm, Interface extra);
+static Error for_(VM *vm, NodeFor *);
+static Error if_(VM *vm, NodeIf *);
+static Error while_(VM *vm, NodeWhile *);
+static Error pipe_(VM *vm, NodeBinCmd *);
+static Error and(VM *vm, NodeBinCmd *);
+static Error or(VM *vm, NodeBinCmd *);
+static Error redirect(VM *vm, NodeRedirect *);
+static Error forward(VM *vm, NodeForward *);
+
+Error EvalCmd(VM *vm, NodeCmd cmd) {
+    switch (cmd.type) {
+    case NNull:     return NoError;
+    case NBlock:    return EvalStmts(vm, cmd.block->stmts);
+    case NExec:     return exec_(vm, cmd.exec);
+    case NFor:      return for_(vm, cmd.for_);
+    case NIf:       return if_(vm, cmd.if_);
+    case NWhile:    return while_(vm, cmd.while_);
+
+    case NRedirect: return redirect(vm, cmd.redirect);
+    case NForward:  return forward(vm, cmd.forward);
+    case NBinCmd:
+        switch (cmd.binCmd->op) {
+        case COPipe: return pipe_(vm, cmd.binCmd);
+        case COAnd:  return and(vm, cmd.binCmd);
+        case COOr:   return or(vm, cmd.binCmd);
+        default:     NOT_IMPLEMENTED();
+        }
+
+    default:
+        return Errorf(
+            "cmd", "Node '%t' is not implemented", MkIface(NodeFormatter, &cmd._node)
+        );
+    }
+}
+
+static Error makeArgsFrame(VM *vm, NodeExprs exprs, i32 elipsis) {
+    VMArgsSave(vm, exprs.len + elipsis);
+
+    for (i32 i = 0, j = 0; i < exprs.len; i++, j++) {
+        NodeExpr expr = IDX(exprs, i);
+        if (!expr.type) {
+            continue;
+        }
+        bool expand = false;
+        if (expr.type == NExpand) {
+            expand = true;
+            expr = expr.expand->expr;
+        }
+
+        Value v = expression(vm, expr);
+        Error err = AS(v, Error);
+        if (err.tab) {
+            VMArgsRestore(vm);
+            return err;
+        }
+
+        ValueTypeTab *tab = VTypeTab(v);
+        if (expand && !VTabHasIndexTake(tab)) {
+            VMArgsRestore(vm);
+            VRelease(v);
+            return enrich(vm, expr.base->range, Errorf(
+                "expand", "can't expand %s", tab->name
+            ));
+        }
+
+        MSet(&REV(vm->argstack, j), v);
+        if (expand) {
+            j++;
+            REV(vm->argstack, j) = (MemValue){{ .type = VExpand }};
+        }
+    }
+
+    return NoError;
+}
+
+static Error execClosRunner(VM *vm, ClosRunner *cr) {
+    TRY(makeArgsFrame(vm, cr->exprs, cr->elipsis));
+    
+    vm->fakePC = cr->location;
+    MemValues parent = vm->stack;
+
+    VMEnterFrame(vm, cr->frame);
+    for (i32 i = 0; i < cr->map.len; i++) {
+        i32 idx = cr->map.a[i];
+        if (idx >= 0) {
+            IDX(vm->stack, i).v = MBorrow(&IDX(parent, idx));
+        }
+    }
+
+    switch (cr->modifier) {
+    case RMRun: {
+        return ICALL(cr->cmd, Run, vm);
+    }
+    case RMDefer:
+    case RMWrap: {
+        Value closure = MkClosure(
+            vm->zone, PackIface(cr->cmd), cr->frame, vm->stack
+        );
+        VMLeave(vm);
+        Value wrap = MkWrapCmd(vm, closure, cr->location);
+        if (cr->modifier == RMWrap) {
+            return SinkPut(&vm->out, wrap);
+        } else {
+            VMDefer(vm, wrap);
+        }
+
+        return NoError;
+    }
+    }
+
+    Panicf("not reachable");
+}
+
+static Error execCmdRunner(VM *vm, CmdRunner *cr) {
+    TRY(makeArgsFrame(vm, cr->exprs, cr->elipsis));
+
+    switch (cr->modifier) {
+    case RMRun:
+        MemValues oldStack = vm->stack;
+
+        vm->fakePC = cr->location;
+        Error err = ICALL(cr->cmd, Run, vm);
+        if (vm->stack.a != oldStack.a
+            || vm->stack.len != oldStack.len
+            || vm->stack.cap != oldStack.cap
+        ){ 
+            Value cmd = PackIface(cr->cmd);
+            Panicf("stack check: %v messed up the stack", MkIface(ValueTI, &cmd));
+        }
+        return err;
+    case RMDefer: {
+        Value wrap = MkWrapCmd(vm, PackIface(cr->cmd), cr->location);
+        VMDefer(vm, wrap);
+        return NoError;
+    }
+    case RMWrap: {
+        Value wrap = MkWrapCmd(vm, PackIface(cr->cmd), cr->location);
+        return SinkPut(&vm->out, wrap);
+    }
+    }
+
+    Panicf("not reachable");
+}
+
+static Error run(VM *vm, Interface extra) {
+    CmdRunner *cr = CAST(extra, CmdRunnerTI);
+    if (cr) {
+        return execCmdRunner(vm, cr);
+    }
+
+    ClosRunner *omr = CAST(extra, ClosRunnerTI);
+    if (omr) {
+        return execClosRunner(vm, omr);
+    }
+
+    PANICF("unknown type %t", extra);
+}
+
+static Error exec_(VM *vm, NodeExec *e) {
+    if (!vm->inEnabled) {
+        PUSH(Source, vm->in) = MkIface(EmptySource, (Empty *)NULL);
+        PUSH(ARC *, vm->inFreer) = NULL;
+        return enrich(vm, e->base.range, run(vm, e->base.interp));
+    } else {
+        return enrich(vm, e->base.range, run(vm, e->base.interp));
+    }
+}
+
+static Error matchBorrow(VM *vm, NodeExpr expr, CONSUME Value v) {
+    while (expr.type == NConvert) {
+        v = convert(vm, v, expr.convert);
+        Error err = AS(v, Error);
+        if (err.tab) {
+            return err;
+        }
+        expr = expr.convert->body;
+    }
+
+    switch (expr.type) {
+    case NUnderscore: {
+        VRelease(v);
+        return NoError;
+    }
+
+    case NSel: {
+        return selUpdate(vm, ONull, expr.sel, v);
+    }
+
+    case NVar: {
+        VarRef var = FollowVarLoc(vm, expr.var->base.interp);
+
+        if (var.mu) NSyncMuLock(var.mu);
+        MClean(var.mem);
+        var.mem->v = v;
+        if (var.mu) NSyncMuUnlock(var.mu);
+
+        return NoError;
+    }
+
+    case NArray: {
+        defer { VRelease(v); }
+
+        ValueTypeTab *tab = VTypeTab(v);
+        if (!VTabHasIndexTake(tab)) {
+            return enrich(vm, expr.base->range, Errorf(
+                "match", "type %q can't be matched to a list", tab->name
+            ));
+        }
+        isize len = tab->Len(v);
+        if (len != expr.array->entries.len) {
+            return enrich(vm, expr.base->range, Errorf(
+                "match", "can't match a list of length %zd, expected a list of length %zd",
+                len, expr.array->entries.len
+            ));
+        }
+        for (isize i = 0; i < len; i++) {
+            NodeArrayEntry *entry = &expr.array->entries.a[i];
+            Value cur = tab->IndexTake(v, i);
+            if (IS(cur, Error)) {
+                return enrich(vm, entry->base.range, Errorf(
+                    "match", "can't extract %zd element from a list", i
+                ));
+            }
+
+            TRY(match(vm, entry->value, cur));
+        }
+        return NoError;
+    }
+
+    case NQuotedStr: {
+        defer { VRelease(v); }
+        if (!VIsStr(v)) {
+            return enrich(vm, expr.base->range, Errorf(
+                "match", "type %q can't be matched to a string", VTypeName(v)
+            ));
+        }
+        Str input = VStrRef(&v);
+
+        NodeExprs parts = expr.quotedStr->parts;
+        if (parts.len == 1 && parts.a[0].type == NStr) {
+            Str expected = parts.a[0].str->str;
+            if (StrEqual(input, expected)) {
+                return NoError;
+            }
+            return enrich(vm, expr.base->range, Errorf(
+                "match", "%q doesn't match", input
+            ));
+        }
+        if (parts.len == 0) {
+            if (input.len == 0) {
+                return NoError;
+            }
+            return enrich(vm, expr.base->range, Errorf(
+                "match", "expected empty string, but got %q", input
+            ));
+        }
+        if (parts.a[0].type == NStr) {
+            Str prefix = parts.a[0].str->str;
+            if (!StrHasPrefix(input, prefix)) {
+                return enrich(vm, parts.a[0].str->base.range, Errorf(
+                    "match", "prefix doesn't match %q", input
+                ));
+            }
+            input = SUBSLICE(input, prefix.len, input.len);
+            parts = SUBSLICE(parts, 1, parts.len);
+        }
+        if (parts.len > 0 && LAST(parts).type == NStr) {
+            Str suffix = LAST(parts).str->str;
+            if (!StrHasSuffix(input, suffix)) {
+                return enrich(vm, LAST(parts).str->base.range, Errorf(
+                    "match", "suffix doesn't match %q", input
+                ));
+            }
+            input = SUBSLICE(input, 0, input.len - suffix.len);
+            parts = SUBSLICE(parts, 0, parts.len - 1);
+        }
+
+        assert(parts.len == 1);
+        NodeExpr next = parts.a[0];
+        if (next.type == NInlineExpr) {
+            next = next.inlineExpr->expr;
+        }
+        return match(vm, next, MkStr(vm->zone, input));
+    }
+
+    default:
+        VRelease(v);
+        return enrich(vm, expr.base->range, Errorf(
+            "match", "%s can't be matched", NodeNames[expr.type]
+        ));
+    }
+}
+
+static Error match(VM *vm, NodeExpr expr, CONSUME Value v) {
+    return matchBorrow(vm, expr, VUnBorrow(v));
+}
+
+struct forIterator {
+    VM *vm;
+    NodeFor *f;
+    bool emptyChain;
+};
+
+static bool isEmptyChain(NodeCmd cmd) {
+    switch (cmd.type) {
+    case NNull:  return true;
+    case NForIf: return isEmptyChain(cmd.forIf->chain);
+    default:     return false;
+    }
+}
+
+static Error forChain(VM *vm, NodeCmd chain, CONSUME Value current) {
+    switch (chain.type) {
+    case NNull:  return SinkPut(&vm->out, current);
+    case NForIf: {
+        Value cond = expression(vm, chain.forIf->cond);
+        Error err = AS(cond, Error);
+        if (err.tab) {
+            VRelease(current);
+            return err;
+        }
+        if (VType(cond) != VBool && VType(cond) != VNull) {
+            VRelease(current);
+            defer { VRelease(cond); }
+            return enrich(
+                vm, chain.forIf->cond.base->range, Errorf(
+                    "if", "if condition must be a bool, instead got ",
+                    VTypeName(cond)
+                )
+            );
+        }
+        if (cond._bool.b) {
+            return forChain(vm, chain.forIf->chain, current);
+        } else {
+            VRelease(current);
+            return NoError;
+        }
+    }
+    default: {
+        VRelease(current);
+        return EvalCmd(vm, chain);
+    }
+    }
+}
+
+static Error for1Iterate(void *self, CONSUME Value v) {
+    struct forIterator *it = self;
+    
+    Error err = {};
+    if (it->emptyChain) {
+        err = matchBorrow(it->vm, it->f->vars[0], VBorrow(v));
+    } else {
+        err = match(it->vm, it->f->vars[0], v);
+        v = MkNull;
+    }
+    if (err.tab) {
+        return err;
+    }
+
+    err = forChain(it->vm, it->f->chain, v);
+    if (err.tab == &VMBreakError) {
+        intptr_t level = (intptr_t)err.self;
+        return level ? MkBreak(level - 1) : ErrStop;
+    }
+    if (err.tab == &VMContinueError) {
+        intptr_t level = (intptr_t)err.self;
+        return level ? MkContinue(level - 1) : NoError;
+    }
+    return err;
+}
+
+static Error for2Iterate(void *self, CONSUME Value key, CONSUME Value value) {
+    struct forIterator *it = self;
+
+    Error err = match(it->vm, it->f->vars[0], key);
+    if (err.tab) {
+        return err;
+    }
+
+    if (it->emptyChain) {
+        err = matchBorrow(it->vm, it->f->vars[1], VBorrow(value));
+    } else {
+        err = match(it->vm, it->f->vars[1], value);
+        value = MkNull;
+    }
+    if (err.tab) {
+        return err;
+    }
+
+    err = forChain(it->vm, it->f->chain, value);
+    if (err.tab == &VMBreakError) {
+        intptr_t level = (intptr_t)err.self;
+        return level ? MkBreak(level - 1) : ErrStop;
+    }
+    if (err.tab == &VMContinueError) {
+        intptr_t level = (intptr_t)err.self;
+        return level ? MkContinue(level - 1) : NoError;
+    }
+    return err;
+}
+
+static Error for1IterateBatch(struct forIterator *it, CONSUME Value batch) {
+    NodeExpr expr = it->f->vars[0];
+    NodeExpr var = expr;
+    while (var.type == NConvert) {
+        var = var.convert->body;
+    }
+    assert(var.type == NVar);
+    VarRef varRef = FollowVarLoc(it->vm, var.var->base.interp);
+
+    defer {
+        if (varRef.mu) NSyncMuLock(varRef.mu);
+        Value varValue = varRef.mem->v;
+        if (varValue.borrow) {
+            varRef.mem->v = VReference(varValue);
+        }
+        if (varRef.mu) NSyncMuUnlock(varRef.mu);
+
+        VRelease(batch);
+    }
+
+    isize len = VLen(batch);
+    for (isize i = 0; i < len; i++) {
+        Value cur = VIndexTake(batch, i); 
+        Error err = {};
+        if (it->emptyChain) {
+            err = matchBorrow(it->vm, expr, VBorrow(cur));
+        } else {
+            err = matchBorrow(it->vm, expr, cur);
+            cur = MkNull;
+        }
+        if (err.tab) {
+            return err;
+        }
+
+        err = forChain(it->vm, it->f->chain, cur);
+        if (err.tab == &VMBreakError) {
+            intptr_t level = (intptr_t)err.self;
+            return level ? MkBreak(level - 1) : ErrStop;
+        }
+        if (err.tab == &VMContinueError) {
+            intptr_t level = (intptr_t)err.self;
+            if (level == 0) {
+                continue;
+            }
+            return MkContinue(level - 1);
+        }
+        if (err.tab) {
+            return err;
+        }
+    }
+
+    return NoError;
+}
+
+static Error forOverSource(VM *vm, NodeFor *f, Source source) {
+    PUSH(Source, vm->in) = MkIface(EmptySource, (Empty *)NULL);
+    PUSH(ARC *, vm->inFreer) = NULL;
+
+    struct forIterator it = { vm, f, isEmptyChain(f->chain) };
+    for (;;) {
+        T2(Value, bool) ret;
+        if (source.tab->NextBatch) {
+            ret = ICALL(source, NextBatch);
+        } else {
+            ret._1 = ICALL(source, Next);
+            ret._2 = false;
+        }
+
+        if (ret._2) {
+            // handle batch
+            Error err = for1IterateBatch(&it, ret._1);
+            if (err.tab) {
+                return ErrSkip(err, ErrStop);
+            }
+        } else {
+            // handle individuals
+            Value v = ret._1;
+            Reader br = AS(v, Reader);
+            if (br.tab) {
+                v = NextLineReader(vm->zone, br);
+            }
+
+            Error err = AS(v, Error);
+            if (err.tab && ErrEq(err, ErrEOF)) {
+                break;
+            }
+            if (err.tab) {
+                return err;
+            }
+
+            err = for1Iterate(&it, v);
+            if (err.tab) {
+                return ErrSkip(err, ErrStop);
+            }
+        }
+    }
+    return NoError;
+}
+
+static Error forOverExpr(VM *vm, NodeFor *f, NodeExpr expr) {
+    Value v = expression(vm, expr);
+    Error err = AS(v, Error);
+    if (err.tab) {
+        return err;
+    }
+
+    struct forIterator it = { vm, f, isEmptyChain(f->chain) };
+    if (f->vars[1].type == 0) {
+        err = VIterate(v, MkFunc(ValueIterator, for1Iterate, &it));
+    } else {
+        err = VIterate2(v, MkFunc(KeyValueIterator, for2Iterate, &it));
+    }
+
+    if (err.tab) {
+        return enrich(vm, f->base.range, err);
+    }
+    return NoError;
+}
+
+static Error for_(VM *vm, NodeFor *f) {
+    if (!f->iterator.type) {
+        return forOverSource(vm, f, vm->in);
+    }
+    return forOverExpr(vm, f, f->iterator);
+}
+
+static Error if_(VM *vm, NodeIf *node) {
+    Value v = expression(vm, node->cond);
+    Error err = AS(v, Error);
+    if (err.tab) {
+        return err;
+    }
+    
+    if (VType(v) != VBool && VType(v) != VNull) {
+        defer { VRelease(v); }
+        return enrich(
+            vm, node->cond.base->range,
+            Errorf("if", "if condition must be a bool, instead got ", VTypeName(v))
+        );
+    }
+
+    return EvalCmd(vm, v._bool.b ? node->then : node->otherwise);
+}
+
+static Error while_(VM *vm, NodeWhile *node) {
+    for (;;) {
+        Value v = expression(vm, node->cond);
+        Error err = AS(v, Error);
+        if (err.tab) {
+            return err;
+        }
+        
+        if (VType(v) != VBool && VType(v) != VNull) {
+            defer { VRelease(v); }
+            return enrich(
+                vm, node->cond.base->range,
+                Errorf("while", "while condition must be a bool, instead got ", VTypeName(v))
+            );
+        }
+        if (!v._bool.b) {
+            return NoError;
+        }
+
+        err = EvalCmd(vm, node->body);
+        if (err.tab) {
+            if (err.tab == &VMBreakError) {
+                intptr_t level = (intptr_t)err.self;
+                return level ? MkBreak(level - 1) : NoError;
+            }
+            if (err.tab == &VMContinueError) {
+                intptr_t level = (intptr_t)err.self;
+                if (level) {
+                    return MkContinue(level - 1);
+                }
+            }
+            return err;
+        }
+    }
+}
+
+struct pipeThreadArg {
+    ThreadControl tc;
+
+    // in
+    VM vm;
+    NodeCmd cmd;
+
+    // out
+    Error err;
+};
+
+void *pipeThread(void *voidArg) {
+    struct pipeThreadArg *arg = voidArg;
+    ThisThread = &arg->tc;
+
+    ThreadSetName(S("pipe"));
+
+    VM *vm = &arg->vm;
+    defer {
+        ThreadControlDone(ThisThread);
+        VMLeave(vm);
+        FreeVM(vm);
+    };
+
+    arg->err = EvalCmd(vm, arg->cmd);
+
+    return NULL;
+}
+
+struct PipeARCs {
+    Pipe *pipe;
+    ARC  *readClose;
+    ARC  *writeClose;
+};
+
+static struct PipeARCs mkPipe() {
+    const u32 pipeSize = 4096 / sizeof(PipeItem);
+    struct {
+        Freer onFullClose;
+        ARC1  readerARC;
+        ARC1  writerARC;
+        Pipe  pipe;
+    } *p = NEW(*p);
+
+    void *ring = aligned_alloc(4096, 4096);
+    p->onFullClose = MkIface(MallocFreer, ring);
+
+    p->pipe = InitPipe(
+        pipeSize, ring, MkIface(MallocFreer1, &p->onFullClose)
+    );
+    Pipe *pipe = &p->pipe;
+
+    p->readerARC = MkARC(false, 1, MkIface(PipeReadCloser,  pipe));
+    p->writerARC = MkARC(false, 1, MkIface(PipeWriteCloser, pipe));
+
+    return (struct PipeARCs){
+        .pipe       = pipe,
+        .readClose  = &p->readerARC.arc,
+        .writeClose = &p->writerARC.arc,
+    };
+}
+
+static Error pipe_(VM *vm, NodeBinCmd *cmd) {
+    struct PipeARCs pipe = mkPipe();
+
+    PipeRunner *pr = MUST_CAST(cmd->base.interp, PipeRunnerTI);
+
+    struct pipeThreadArg arg = {
+        .vm = {},
+        .cmd = pr->body,
+        .err = NoError,
+    };
+    InitThreadControl(&arg.tc);
+    defer { FreeThreadControl(&arg.tc); }
+
+    VMNewThread(&arg.vm, vm);
+
+    arg.vm.in  = vm->in;
+    arg.vm.out.imp = MkIface(PipeSinkImp, pipe.pipe);
+    arg.vm.err.imp = vm->err.imp;
+    arg.vm.inFreer  = ARCClone(vm->inFreer);
+    arg.vm.out.arc = pipe.writeClose;
+    arg.vm.err.arc = ARCClone(vm->err.arc);
+    PUSH(Source, vm->in) = MkIface(PipeSource, pipe.pipe);
+    PUSH(ARC *, vm->inFreer) = pipe.readClose;
+    PUSH(bool, vm->inEnabled) = true;
+
+    arg.vm.fakePC = MkSourceRange(cmd->base.range);
+    VMEnter(&arg.vm, pr->copyStack.len);
+    for (i32 i = 0; i < pr->copyStack.len; i++) {
+        i32 j = pr->copyStack.a[i];
+        arg.vm.stack.a[i].v = VBorrow(vm->stack.a[j].v);
+    }
+
+    Error err = {};
+    {
+        defer { ARCFree(pipe.readClose); }
+        i32 code = pthread_create(&arg.tc.tid, NULL, pipeThread, &arg);
+        if (code) {
+            return Errorf("pipe", "can't create a thread: %v", ErrNo(code));
+        }
+
+        err = EvalCmd(vm, cmd->right);
+    }
+
+    ThreadControlWait(&arg.tc);
+    pthread_join(arg.tc.tid, NULL);
+    VMStatAdd(&vm->stat, arg.vm.stat);
+
+    return ErrJoin(err, ErrSkip(arg.err, ErrInterrupted));
+}
+
+static Error and(VM *vm, NodeBinCmd *cmd) {
+    Error err = EvalCmd(vm, cmd->left);
+    if (err.tab) {
+        return err;
+    }
+    return EvalCmd(vm, cmd->right);
+}
+
+static Error or(VM *vm, NodeBinCmd *cmd) {
+    Error err = EvalCmd(vm, cmd->left);
+    if (!err.tab) {
+        return NoError;
+    }
+    FREE(err);
+    return EvalCmd(vm, cmd->right);
+}
+
+static Error redirectStdout(VM *vm, int fd, NodeCmd cmd) {
+    struct {
+        ARC1 arc;
+        DirectWriter dw;
+    } *p = NEW(*p);
+
+    p->dw = MkFDWriter(fd);
+    p->arc = MkARC(
+        true, 1,
+        MkFDCloser(fd)
+    );
+    defer { ARCFree(&p->arc.arc); }
+
+    Sink saved = {};
+    SinkSaveState(&vm->out, &saved);
+    defer { SinkRestoreState(&vm->out, &saved); }
+    vm->out.imp = MkIface(DirectWriterSinkImp, &p->dw);
+    vm->out.arc = &p->arc.arc;
+
+    return UNTIL_ERROR(
+        EvalCmd(vm, cmd),
+        SinkFlush(&vm->out)
+    );
+}
+
+static Error redirectStdin(VM *vm, int fd, NodeCmd cmd) {
+    struct {
+        ARC1 arc;
+        Reader br;
+        struct BufferedReader imp;
+        char ALIGN16 buf[128 * 1024];
+    } *p = NEW(*p);
+
+    p->imp = (struct BufferedReader){
+        .r = MkFDReader(fd),
+        .originalBuf = (Bytes){ p->buf, 0, sizeof(p->buf) },
+    };
+    p->br = MkIface(BufferedReader, &p->imp);
+    p->arc = MkARC(true, 1, MkFDCloser(fd));
+
+    PUSH(Source, vm->in) = MkIface(ReaderSource, &p->br);
+    PUSH(ARC *, vm->inFreer) = &p->arc.arc;
+    PUSH(bool, vm->inEnabled) = true;
+
+    defer { ARCFree(&p->arc.arc); }
+    return EvalCmd(vm, cmd);
+}
+
+static Error forward(VM *vm, NodeForward *fwd) {
+    if (vm->inEnabled) {
+        return Errorf("forward", "Using '>>' in a situation, when a command already has input");
+    }
+
+    PUSH(bool, vm->inEnabled) = true;
+    return EvalCmd(vm, fwd->cmd);
+}
+
+static Error redirect(VM *vm, NodeRedirect *redir) {
+    MemValue fileName = {};
+    Error err = EvalExpr(vm, &fileName, redir->file);
+    if (err.tab) {
+        MClean(&fileName);
+        return err;
+    }
+
+    int flags = 0;
+    switch (redir->direction) {
+    case NRTo:     flags = O_WRONLY | O_CREAT | O_TRUNC;  break;
+    case NRAppend: flags = O_WRONLY | O_CREAT | O_APPEND; break;
+    case NRFrom:   flags = O_RDONLY; break;
+    }
+
+    T2(int, Error) ret = OpenAt(vm->cwd.v, fileName.v, O_CLOEXEC | O_NONBLOCK | flags, 0644);
+    MClean(&fileName);
+    TRY(ret._2);
+    int fd = ret._1;
+
+    switch (redir->direction) {
+    case NRTo:     return redirectStdout(vm, fd, redir->cmd);
+    case NRAppend: return redirectStdout(vm, fd, redir->cmd);
+    case NRFrom:   return redirectStdin(vm, fd, redir->cmd);
+    default:       Panicf("unknown redirect: %d", redir->direction);
+    }
+}
+
+/*
+ * Expressions
+ */
+
+Error EvalWord(VM *vm, MemValue *out, NodeWord w) {
+    assert(w.exprs.len);
+
+    if (w.exprs.len == 1) {
+        Value cur = expression(vm, w.exprs.a[0]);
+        Error err = AS(cur, Error);
+        if (err.tab) {
+            return err;
+        }
+        MSet(out, cur);
+        return NoError;
+    }
+
+    Bytes buf = ZBytes(vm->zone, 0);
+    Writer wr = MkIface(BytesWriter, &buf);
+    for (i32 i = 0; i < w.exprs.len; i++) {
+        Value cur = expression(vm, w.exprs.a[i]);
+        Error err = AS(cur, Error);
+        if (err.tab) {
+            return err;
+        }
+        defer { VRelease(cur); }
+        TRY(VStrRawWrite(cur, wr));
+    }
+    MSet(out, MkStrFromBytes(buf));
+    return NoError;
+}
+
+Error EvalExpr(VM *vm, MemValue *out, NodeExpr expr) {
+    Value v = expression(vm, expr);
+    Error err = AS(v, Error);
+    if (err.tab) {
+        return err;
+    }
+    MSet(out, v);
+    return NoError;
+}
+
+static Value quotedStr(VM *vm, NodeQuotedStr *s) {
+    if (s->parts.len == 0) {
+        return MkIStrLit("");
+    }
+    if (s->parts.len == 1 && s->parts.a[0].type == NStr) {
+        NodeStr *str = s->parts.a[0].str;
+        return MkStr(vm->zone, str->str);
+    }
+    if (s->parts.len == 1) {
+        return expression(vm, s->parts.a[0]);
+    }
+
+    Bytes buf = ZBytes(vm->zone, 24);
+    for (i32 i = 0; i < s->parts.len; i++) {
+        Value cur = expression(vm, s->parts.a[i]);
+        defer { VRelease(cur); }
+        Error err = AS(cur, Error);
+        if (err.tab) {
+            free(buf.a);
+            return cur;
+        }
+        err = VStrRawWrite(cur, MkIface(BytesWriter, &buf));
+        if (err.tab) {
+            free(buf.a);
+            return PackIface(err);
+        }
+    }
+    return MkStrFromBytes(buf);
+}
+
+static Value binaryGeneric(VM *vm, NodeBinary *binary) {
+    Value left = expression(vm, binary->left);
+    if (IS(left, Error)) {
+        return left;
+    }
+    ValueType leftType = VType(left);
+
+    Value right = expression(vm, binary->right);
+    if (IS(right, Error)) {
+        return right;
+    }
+    ValueType rightType = VType(right);
+
+    if (unlikely(!binary->base.interp.tab)) {
+        ARENA_NEW(vm->global->codeArena, BinaryOpCache, cache) {
+            .left = -1,
+            .right = -1,
+        };
+        binary->base.interp = MkSIface(BinaryOpCacheTI, cache);
+    }
+
+    BinaryOpCache *cache = MUST_CAST(binary->base.interp, BinaryOpCacheTI);
+
+    if (cache->left != leftType && cache->right != rightType) {
+        BinOperation op = LookupBinOperaton(binary->op, leftType, rightType);
+        if (!op) {
+            switch (binary->op) {
+            case OLt: case OLtE:
+            case OGt: case OGtE:
+                if (leftType == rightType) {
+                    ValueTypeTab *tab = VTypeTabByID(leftType);
+                    if (VTabHasCompare(tab)) {
+                        defer { VRelease(left); VRelease(right); }
+                        i8 result = tab->Compare(left, right);
+                        switch (binary->op) {
+                        case OLt:  return MkBool(result < 0);
+                        case OLtE: return MkBool(result <= 0);
+                        case OGt:  return MkBool(result > 0);
+                        case OGtE: return MkBool(result >= 0);
+                        default:   Panicf("not reachable");
+                        }
+                    }
+                }
+            default:
+            }
+
+            defer { VRelease(left); VRelease(right); }
+            return PackIface(Errorf(
+                "binop",
+                "Operator %q is not defined for types %q and %q",
+                IDX(ExprOps, binary->op).text,
+                VTypeName(left), VTypeName(right)
+            ));
+        }
+
+        cache->left = leftType;
+        cache->right = rightType;
+        cache->op = op;
+    }
+
+    // TODO: not thread safe
+    return cache->op(vm->zone, left, right);
+}
+
+static Value binary(VM *vm, NodeBinary *binary) {
+    switch (binary->op) {
+    case ORecover: {
+        Value left = expression(vm, binary->left);
+        if (IS(left, Error)) {
+            FREE(AS(left, Error));
+            return expression(vm, binary->right);
+        }
+        if (VType(left) == VNull) {
+            return expression(vm, binary->right);
+        }
+        return left;
+    }
+
+    case OAnd: {
+        Value left = expression(vm, binary->left);
+        if (IS(left, Error)) {
+            return left;
+        }
+        if (VType(left) != VBool && VType(left) != VNull) {
+            Str name = VTypeName(left);
+            VRelease(left);
+            return PackIface(Errorf(
+                "and", "'and' expects both operands to be boolean or null, "
+                "but got %q as a left one", name
+            ));
+        }
+        if (!left._bool.b) {
+            return left;
+        }
+        Value right = expression(vm, binary->right);
+        if (IS(right, Error)) {
+            return right;
+        }
+        if (VType(right) != VBool && VType(right) != VNull) {
+            Str name = VTypeName(right);
+            VRelease(right);
+            return PackIface(Errorf(
+                "and", "'and' expects both operands to be boolean or null, "
+                "but got %q as a right one", name
+            ));
+        }
+        return VBoolNullAnd(vm->zone, left, right);
+    }
+
+    case OOr: {
+        Value left = expression(vm, binary->left);
+        if (IS(left, Error)) {
+            return left;
+        }
+        if (VType(left) != VBool && VType(left) != VNull) {
+            Str name = VTypeName(left);
+            VRelease(left);
+            return PackIface(Errorf(
+                "or", "'or' expects both operands to be boolean or null, "
+                "but got %q as a left one", name
+            ));
+        }
+        if (left._bool.b) {
+            return left;
+        }
+        Value right = expression(vm, binary->right);
+        if (IS(right, Error)) {
+            return right;
+        }
+        if (VType(right) != VBool && VType(right) != VNull) {
+            Str name = VTypeName(right);
+            VRelease(right);
+            return PackIface(Errorf(
+                "or", "'or' expects both operands to be boolean or null, "
+                "but got %q as a right one", name
+            ));
+        }
+        return VBoolNullOr(vm->zone, left, right);
+    }
+
+    case OEq: case ONEq: {
+        Value left = expression(vm, binary->left);
+        if (IS(left, Error)) {
+            return left;
+        }
+        defer { VRelease(left); }
+
+        Value right = expression(vm, binary->right);
+        if (IS(right, Error)) {
+            return right;
+        }
+        defer { VRelease(right); }
+
+        return MkBool(
+            VEqual(left, right) ^ (binary->op == ONEq)
+        );
+    }
+
+    case OIn: case ONIn: {
+        Value element = expression(vm, binary->left);
+        if (IS(element, Error)) {
+            return element;
+        }
+        defer { VRelease(element); }
+
+        Value container = expression(vm, binary->right);
+        if (IS(container, Error)) {
+            return container;
+        }
+        defer { VRelease(container); }
+
+        Value out = VTypeTab(container)->In(container, element);
+        if (VType(out) == VBool && binary->op == ONIn) {
+            out._bool.b = !out._bool.b;
+        }
+        return enrichValue(
+            vm, binary->base.range, out
+        );
+    }
+
+    default:
+        return enrichValue(
+            vm, binary->base.range, binaryGeneric(vm, binary)
+        );
+    }
+}
+
+static Value unary(VM *vm, NodeUnary *unary) {
+    Value v = expression(vm, unary->expr);
+    if (IS(v, Error)) {
+        return v;
+    }
+
+    switch (unary->op) {
+    case ONot:
+        if (VType(v) != VBool && VType(v) != VNull) {
+            defer { VRelease(v); }
+            return PackIface(enrich(
+                vm, unary->base.range,
+                Errorf(
+                    "unary",
+                    "'not' operation can be only applied to booleans, not %s",
+                    VTypeName(v)
+                )
+            ));
+        }
+        return MkBool(!v._bool.b);
+    case OMinus:
+    case OPlus:
+        i32 sign = unary->op == OPlus ? +1 : -1;
+
+        // TODO: add this operation to a value type tab
+        if (VType(v) == VInt) {
+            return MkInt(v._int.i * sign);
+        } else if (VType(v) == VFloat) {
+            return MkFloat(v._float.f * sign);
+        } else {
+            return PackIface(enrich(
+                vm, unary->base.range,
+                Errorf(
+                    "unary",
+                    "+ and - can be only applied to numbers, not %s",
+                    VTypeName(v)
+                )
+            ));
+        }
+    }
+    Panicf("not reachable");
+}
+
+static Value array(VM *vm, NodeArray *arr) {
+    NodeArrayEntries e = arr->entries;
+    Values out = ZValues(vm->zone, 1 + e.len);
+    for (i32 i = 0; i < e.len; i++) {
+        Value v = expression(vm, e.a[i].value);
+        Error err = AS(v, Error);
+        if (err.tab) {
+            VRelease(MkListFromValues(out));
+            return v;
+        }
+        APPEND_LOCAL(out, v);
+    }
+    return MkListFromValues(out);
+}
+
+static Value map(VM *vm, NodeMap *m) {
+    NodeMapEntries e = m->entries;
+    MemValue out = { MkMap(vm->zone, e.len) };
+    for (i32 i = 0; i < e.len; i++) {
+        Value key = expression(vm, e.a[i].key);
+        if (AS(key, Error).tab) {
+            MClean(&out);
+            return key;
+        }
+
+        Value value = expression(vm, e.a[i].value);
+        if (IS(value, Error)) {
+            VRelease(key);
+            MClean(&out);
+            return value;
+        }
+        Error err = {};
+        MemValuePtr field = VIndexUpdate(vm->zone, &out, key, &err);
+        if (err.tab) {
+            VRelease(key);
+            VRelease(value);
+            MClean(&out);
+            return PackIface(err);
+        }
+        MSet(field, value); 
+    }
+    return MTake(&out);
+}
+
+static Error pathWalk(VM *vm, NodeSel *sel, Values *prep) {
+    for (i32 i = 0; i < sel->sels.len; i++) {
+        NodeSelector s = sel->sels.a[i];
+        Value cur = {};
+        switch (s.type) {
+        case NField:
+            cur = MkFieldAccessor(vm->zone, s.field->name);
+            break;
+
+        case NIndex: {
+            Value idx = expression(vm, s.index->index);
+            Error err = AS(idx, Error);
+            if (err.tab) {
+                return err;
+            }
+            if (VType(idx) == VInt) {
+                cur = MkIndexIntAccessor(idx._int.i);
+            } else if (VIsStr(idx)) {
+                cur = MkFieldAccessor(vm->zone, VStrRef(&idx));
+                VRelease(idx);
+            } else {
+                return Errorf("path", "path index can only be an integer or string");
+            }
+            break;
+        }
+
+        case NColon: {
+            FmtCmd fmt = AS(s.base->interp, FmtCmd);
+            assert(fmt.tab);
+            assert(fmt.self);
+            cur = FmtCmdToFormatAccessor(fmt);
+            break;
+        }
+
+        case NAt: {
+            FmtCmd fmt = AS(s.base->interp, FmtCmd);
+            assert(fmt.tab);
+            assert(fmt.self);
+            cur = FmtCmdToReFormatAccessor(fmt);
+            break;
+        }
+
+        default:
+            return Errorf(
+                "notImplemented", "%s is not implemented", NodeNames[s.type]
+            );
+        }
+        APPEND(*prep, cur);
+    }
+    return NoError;
+}
+
+static Value path(VM *vm, NodeSel *sel) {
+    Values prep = ZValues(vm->zone, sel->sels.len);
+    Error err = pathWalk(vm, sel, &prep);
+    if (err.tab) {
+        return PackIface(enrich(vm, sel->base.range, err));
+    }
+    return MkAccessorFromValues(prep);
+}
+
+static Value inlineCmd(VM *vm, NodeCmd cmd) {
+    struct {
+        ARC1 arc;
+        Box  box;
+    } *box = NEW(*box);
+    box->box = (Box){};
+    box->arc = MkARC(true, 1, MkIface(MemValueFreer, &box->box.m));
+    defer { ARCFree(&box->arc.arc); }
+
+    Sink saved = {};
+    SinkSaveState(&vm->out, &saved);
+    defer { SinkRestoreState(&vm->out, &saved); }
+    vm->out.imp = MkIface(BoxSinkImp, &box->box);
+    vm->out.arc = &box->arc.arc;
+
+    PUSH(Source, vm->in) = MkIface(EmptySource, (Empty *)NULL);
+    PUSH(ARC *, vm->inFreer) = NULL;
+
+    Error err = EvalCmd(vm, cmd);
+    if (err.tab) {
+        return PackIface(err);
+    }
+
+    Value result = BoxFinalize(&box->box);
+    err = AS(result, Error);
+    if (ErrEq(err, ErrEOF)) {
+        FREE(err);
+        err = Errorf(
+            "cmd", "returned nothing, expected exactly one value or line"
+        );
+    } else if (ErrEq(err, ErrEnough)) {
+        FREE(err);
+        err = Errorf(
+            "cmd", "returned too many lines, expected exactly one value or line"
+        );
+    }
+    if (err.tab) {
+        err = enrich(vm, cmd.base->range, err);
+        return PackIface(err);
+    }
+
+    return result;
+}
+
+static Value expression(VM *vm, NodeExpr expr) {
+    switch (expr.type) {
+    case NStr:       return MkStr(vm->zone, expr.str->str);
+    case NQuotedStr: return quotedStr(vm, expr.quotedStr);
+    case NVar: {
+        VarRef var = FollowVarLoc(vm, expr.var->base.interp);
+        if (var.mu) NSyncMuRLock(var.mu);
+        Value out = VReference(var.mem->v);
+        if (var.mu) NSyncMuRUnlock(var.mu);
+        return out;
+    }
+    case NNum: {
+        Value *ready = CAST(expr.base->interp, ValueTI);
+        if (ready) {
+            return VBorrow(*ready);
+        }
+        if (expr.num->fp) {
+            return MkFloat(expr.num->whole + expr.num->frac);
+        } else {
+            return MkInt(expr.num->whole);
+        }
+    }
+
+    case NBool:      return MkBool(expr.bool_->value);
+    case NNil:       return MkNull;
+    case NInlineExpr:return expression(vm, expr.inlineExpr->expr);
+    case NInlineCmd: return inlineCmd(vm, expr.inlineCmd->cmd); 
+    case NBinary:    return binary(vm, expr.binary);
+    case NUnary:     return unary(vm, expr.unary);
+    case NArray:     return array(vm, expr.array);
+    case NMap:       return map(vm, expr.map);
+    case NPath:      return MkIdentityAccessor();
+    case NSel: 
+        return expr.sel->path ? path(vm, expr.sel) : selRead(vm, expr.sel);
+    case NWord: {
+        MemValue mem = {};
+        Error err = EvalWord(vm, &mem, *expr.word);
+        if (err.tab) {
+            return PackIface(err);
+        }
+        return mem.v;
+    }
+    default: {
+        Panicf("expression: Node%s is not implemented",
+            NodeNames[expr.type]);
+    }}
+}
+
+/*
+ * Selectors and variables
+ */
+
+static Value vCallStack1(
+    VM *vm,
+    SourceRange loc,
+    Error func(void *self, VM *vm, i32 inLen),
+    void *self,
+    Value CONSUME in
+) {
+    VMArgsSave(vm, 1);
+
+    vm->argstack.a[0].v = in;
+    Error err = func(self, vm, 1);
+    if (err.tab) {
+        return PackIface(enrich(vm, loc, err));
+    }
+    defer { VMArgsRestore(vm); }
+    return MTake(&vm->argstack.a[0]);
+}
+
+static Value colon(VM *vm, CONSUME Value in, NodeColon *c) {
+    FmtCmd fmt = AS(c->base.interp, FmtCmd);
+    assert(fmt.tab);
+    return vCallStack1(vm, c->base.range, fmt.tab->From, fmt.self, in);
+}
+
+static Value colonReverse(VM *vm, CONSUME Value in, NodeColon *c) {
+    FmtCmd fmt = AS(c->base.interp, FmtCmd);
+    assert(fmt.tab);
+    return vCallStack1(vm, c->base.range, fmt.tab->To, fmt.self, in);
+}
+
+static Value at(VM *vm, CONSUME Value in, NodeAt *node) {
+    FmtCmd fmt = AS(node->base.interp, FmtCmd);
+    assert(fmt.tab);
+    return vCallStack1(vm, node->base.range, fmt.tab->To, fmt.self, in);
+}
+
+static Value convert(VM *vm, CONSUME Value in, NodeConvert *node) {
+    FmtCmd fmt = AS(node->base.interp, FmtCmd);
+    assert(fmt.tab);
+    return vCallStack1(vm, node->base.range, fmt.tab->From, fmt.self, in);
+}
+
+static Value getFieldName(VM *vm, NodeField *node) {
+    if (unlikely(!node->base.interp.tab)) {
+        ARENA_NEW(vm->global->codeArena, Value, tmp) {};
+        *tmp = MkStr(vm->zone, node->name);
+        tmp->borrow = true; // prevent cleanup
+        node->base.interp = MkSIface(ValueTI, tmp);
+    }
+
+    Value *f = CAST(node->base.interp, ValueTI);
+    return *f;
+}
+
+static Value index_(VM *vm, CONSUME Value in, NodeIndex *node) {
+    Value idx = expression(vm, node->index);
+    if (IS(idx, Error)) {
+        return idx;
+    }
+
+    defer { VRelease(idx); }
+    return enrichValue(vm, node->base.range, VIndex(in, idx));
+}
+
+static Value slice(VM *vm, CONSUME Value in, NodeSlice *slice) {
+    Value begin = slice->begin.type ? expression(vm, slice->begin) : MkInt(0);
+    if (IS(begin, Error)) {
+        return begin;
+    }
+
+    Value end = slice->end.type ? expression(vm, slice->end) : MkInt(VLen(in));
+    if (IS(end, Error)) {
+        return end;
+    }
+
+    return VTypeTab(in)->Slice(in, begin, end);
+}
+
+static Value selRead(VM *vm, NodeSel *sel) {
+    Value    value = MkNull;
+    NSyncMu *lock  = NULL;
+    defer { if (lock) NSyncMuRUnlock(lock); };
+
+    bool baseIsBorrowed = false;
+
+    if (sel->expr.type != NVar) {
+        value = expression(vm, sel->expr);
+    } else {
+        VarRef var = FollowVarLoc(vm, sel->expr.var->base.interp);
+        lock = var.mu;
+
+        if (lock) NSyncMuRLock(lock);
+        baseIsBorrowed = var.mem->v.borrow;
+        value = VBorrow(var.mem->v);
+    }
+    if (IS(value, Error)) {
+        return value;
+    }
+
+    for (i32 i = 0; i < sel->sels.len; i++) {
+        NodeSelector selector = sel->sels.a[i];
+        switch (selector.type) {
+        case NField:
+            value = VIndex(value, getFieldName(vm, selector.field));
+            break;
+        case NIndex:
+            value = index_(vm, value, selector.index);
+            break;
+        case NSlice:
+            value = slice(vm, value, selector.slice);
+            break;
+        case NColon:
+            // TODO: if colon is not a builtin, VReference&unlock
+            value = colon(vm, value, selector.colon);
+            break;
+        case NAt:
+            value = at(vm, value, selector.at);
+            break;
+        case NPathSel: {
+            if (lock && value.borrow) {
+                value = VReference(value);
+                NSyncMuRUnlock(lock);
+                lock = NULL;
+            }
+            Value path = expression(vm, NodeVarToExpr(&selector.pathSel->path));
+            if (AS(path, Error).tab) {
+                return path;
+            }
+            value = VFollow(vm, value, path);
+            break;
+        }
+        case NAppend:
+            // TODO: move this check out of eval to pass
+            return PackIface(Errorf(
+                "append", "Append [] should be used only in assigns"
+            ));
+        default:
+            Panicf("selector: Node%s is not implemented", NodeNames[selector.type]);
+        }
+
+        if (IS(value, Error)) {
+            return enrichValue(vm, selector.base->range, value);
+        }
+    }
+    
+    if (value.borrow && !baseIsBorrowed) {
+        value = VReference(value);
+    }
+    return value;
+}
+
+static Error selUpdate(
+    VM *vm, enum ExprOperator mutOp, NodeSel *sel, CONSUME Value right
+) {
+    assert(sel->expr.type == NVar);
+    VarRef var = FollowVarLoc(vm, sel->expr.var->base.interp);
+
+    SelCache *tmp = MUST_CAST(sel->base.interp, SelCacheTI);
+    SelCache cache = *tmp;
+
+    DEFINE_LOCAL_SLICE(MemValues, indexes, cache.indexes.len + 1);
+    indexes.len = cache.indexes.len;
+    defer { MCleanAll(indexes); }
+
+    NodeSelectors sels = sel->sels;
+    for (i32 i = 0; i < indexes.len; i++) {
+        i32 pos = cache.indexes.a[i];
+        Value computed = expression(vm, sels.a[pos].index->index);
+        if (IS(computed, Error)) {
+            return AS(computed, Error);
+        }
+        indexes.a[i].v = computed;
+    }
+
+    MemValue _colons[cache.colons.len + 1]; // +1 is to avoid warning
+    MemValue *_refs[ cache.colons.len + 1]; 
+    MemValues colonSaves   = {_colons, 0, cache.colons.len};
+    MemValuePtrs colonRefs = {_refs,   0, cache.colons.len};
+
+    MemValue *cur = var.mem;
+    defer {
+        if (var.mu) NSyncMuUnlock(var.mu);
+        MCleanAll(colonSaves);
+    };
+    if (var.mu) NSyncMuLock(var.mu);
+
+    i32 indexPos = 0;
+    for (i32 i = 0; i < sels.len; i++) {
+        NodeSelector s = sels.a[i];
+        assert(cur != NULL);
+
+        Error err = {};
+        switch (s.type) {
+        case NIndex:
+            cur = VIndexUpdate(vm->zone, cur, MTake(&indexes.a[indexPos]), &err);
+            indexPos++;
+            break;
+
+        case NField:
+            cur = VIndexUpdate(vm->zone, cur, getFieldName(vm, s.field), &err);
+            break;
+
+        case NColon:
+            APPEND_LOCAL(colonRefs, cur);
+            Value save = colon(vm, MTake(cur), s.colon);
+            err = AS(save, Error);
+            if (err.tab) {
+                break;
+            }
+            APPEND_LOCAL(colonSaves, (MemValue){ save });
+            cur = &LAST(colonSaves);
+            break;
+
+        case NAt:
+            err = Errorf("notImplemented", "@ syntax for assignments is not implemented");
+            break;
+
+        case NAppend:
+            cur = VTypeTab(cur->v)->Append(vm->zone, cur, &err);
+            break;
+
+        default:
+            err = Errorf(
+                "notImplemented", "update: Node%s is not implemented", NodeNames[s.type]
+            );
+            break;
+        }
+
+        if (err.tab) {
+            VRelease(right);
+            return enrich(vm, s.base->range, err);
+        }
+    }
+
+    Error err = applyMutOperation(vm, mutOp, cur, right);
+    if (err.tab) {
+        return enrich(vm, sel->base.range, err);
+    }
+
+    for (i32 i = cache.colons.len-1; i >= 0; i--) {
+        i32 pos = cache.colons.a[i];
+        NodeColon *c = sels.a[pos].colon;
+        Value rev = colonReverse(vm, MTake(&colonSaves.a[i]), c);
+        Error err = AS(rev, Error);
+        if (err.tab) {
+            return enrich(vm, c->base.range, err);
+        }
+
+        MSet(colonRefs.a[i], rev);
+    }
+
+    return NoError;
+}
+
+
+static Error nodeCmdRun(void *self, VM *vm) {
+    defer { VMLeave(vm); }
+
+    PUSH(bool, vm->inEnabled) = false;
+
+    NodeCmd *cmd = self;
+    return ErrSkip(EvalCmd(vm, *cmd), MkReturn);
+}
+
+IMPLEMENT_CUSTOM(Cmd, NodeCmdCmd, NodeCmd)
+    .selfTI = &NodeTI,
+    .Run = nodeCmdRun,
+END_IMPLEMENT
+
+static Error helpModCmd(void *self, VM *vm) {
+    defer { VMArgsRestore(vm); }
+
+    HelpMod *mod = self;
+    if (!mod->cmd.tab->Help) {
+        return Errorf("help", "command doesn't have help");
+    }
+
+    Writer w = MkIface(SinkWriter, &vm->out);
+    RichBlock b = NewRichBlock(w);
+
+    return JOIN_ERRORS(
+        ICALL(mod->cmd, Help, b),
+        EndRichBlock(w, b)
+    );
+}
+
+static Error ignoreModCmd(void *self, VM *vm) {
+    IgnoreMod *mod = self;
+
+    Sink saved = {};
+    SinkSaveState(&vm->out, &saved);
+    defer { SinkRestoreState(&vm->out, &saved); }
+
+    Error err = ICALL(mod->cmd, Run, vm);
+    FREE(err);
+
+    vm->out.pending.len = 0;
+    return NoError;
+}
+
+static Error mergeModCmd(void *self, VM *vm) {
+    MergeMod *mod = self;
+
+    Sink saved = {};
+    SinkSaveState(&vm->err, &saved);
+    vm->err.imp = vm->out.imp;
+    vm->err.arc = ARCClone(vm->out.arc);
+    defer {
+        SinkFlush(&vm->err);
+        ARCFree(vm->err.arc);
+        SinkRestoreState(&vm->err, &saved);
+    }
+
+    return ICALL(mod->cmd, Run, vm);
+}
+
+static Error muteModCmd(void *self, VM *vm) {
+    MuteMod *mod = self;
+
+    Sink savedOut = {}, savedErr = {};
+    SinkSaveState(&vm->out, &savedOut);
+    SinkSaveState(&vm->err, &savedErr);
+    defer {
+        SinkRestoreState(&vm->out, &savedOut);
+        SinkRestoreState(&vm->err, &savedErr);
+    }
+
+    Error err = ICALL(mod->cmd, Run, vm);
+    vm->out.pending.len = 0;
+    vm->err.pending.len = 0;
+    return err;
+}
+
+static Error timeModCmd(void *self, VM *vm) {
+    TimeMod *mod = self;
+
+    VMStat vmBefore = vm->stat;
+    ThreadUsage threadBefore = ThreadGetUsage();
+    monotonic start = NOW();
+
+    Error err = ICALL(mod->cmd, Run, vm);
+
+    duration spent = SINCE(start);
+    ThreadUsage threadAfter = ThreadGetUsage();
+
+    duration userCPU =
+        vm->stat.userCPU - vmBefore.userCPU
+        +
+        threadAfter.userCPU - threadBefore.userCPU;
+    duration systemCPU =
+        vm->stat.systemCPU - vmBefore.systemCPU
+        +
+        threadAfter.systemCPU - threadAfter.systemCPU;
+
+    MemValue out = { MkMap(vm->zone, 4) };
+    MMapSet(
+        vm->zone, &out, MkIStrLit("real"), MkDuration(spent)
+    );
+    MMapSet(
+        vm->zone, &out, MkIStrLit("userCPU"), MkDuration(userCPU)
+    );
+    MMapSet(
+        vm->zone, &out, MkIStrLit("systemCPU"), MkDuration(systemCPU)
+    );
+    MMapSet(
+        vm->zone, &out, MkIStrLit("execs"), MkInt(vm->stat.extExecs - vmBefore.extExecs)
+    );
+
+    return ErrJoin(err, SinkPut(&vm->out, out.v));
+}
+
+static Error tryModCmd(void *self, VM *vm) {
+    TryMod *mod = self;
+    Error err = ICALL(mod->cmd, Run, vm);
+    return SinkPut(&vm->out, ErrorToValue(vm, err));
+}
+
+IMPLEMENT(Cmd, HelpMod)
+    .Run = helpModCmd,
+END_IMPLEMENT
+IMPLEMENT(Cmd, IgnoreMod)
+    .Run = ignoreModCmd,
+END_IMPLEMENT
+IMPLEMENT(Cmd, MergeMod)
+    .Run = mergeModCmd,
+END_IMPLEMENT    
+IMPLEMENT(Cmd, MuteMod)
+    .Run = muteModCmd,
+END_IMPLEMENT
+IMPLEMENT(Cmd, TimeMod)
+    .Run = timeModCmd,
+END_IMPLEMENT
+IMPLEMENT(Cmd, TryMod)
+    .Run = tryModCmd,
+END_IMPLEMENT    

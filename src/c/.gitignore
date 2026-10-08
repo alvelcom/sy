@@ -1,0 +1,10 @@
+.build/
+.gdb_history
+sysh.strip
+sysh-*
+/sy
+tmp
+cmd/sy/sy
+cmd/sy/sy.strip
+cmd/sy/sy.strip
+cmd/sy/build_info.c

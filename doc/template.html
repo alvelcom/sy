@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="$lang$" xml:lang="$lang$"$if(dir)$ dir="$dir$"$endif$>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <meta name="author" content="Pavel Khusainov" />
+$if(date-meta)$
+  <meta name="dcterms.date" content="$date-meta$" />
+$endif$
+$if(keywords)$
+  <meta name="keywords" content="$for(keywords)$$keywords$$sep$, $endfor$" />
+$endif$
+$if(description-meta)$
+  <meta name="description" content="$description-meta$" />
+$endif$
+  <title>$if(title-prefix)$$title-prefix$ – $endif$$pagetitle$</title>
+
+  $if(single-page)$
+  <style>
+    $font.css()$
+    $style.css()$
+  </style>
+  $else$
+  <link href="/font.css" rel="stylesheet">
+  <link href="/style.css" rel="stylesheet">
+  <style>
+    a[href="$location$"] { font-weight: bold !important; }
+  </style>
+  $endif$
+
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+</svg>
+
+<div class="hseq">
+  $if(include-menu)$
+  <aside><nav class="leftMenu">
+    $menu.html()$
+  </nav></aside>
+  $endif$
+
+  $if(toc)$
+  <aside><nav class="toc">
+  $table-of-contents$
+  </nav></aside>
+  $endif$
+
+  <main>
+$body$
+    <div class="chained-pages">
+      $if(prev)$
+        <a class="prev-page" href="$prev.html$">
+          <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+          <div>
+            <div class="context">Previous</div>
+            <div class="title">$prev.title$</div>
+          </div>
+        </a>
+      $endif$
+      $if(next)$
+        <a class="next-page" href="$next.html$">
+          <div>
+            <div class="context">Next</div>
+            <div class="title">$next.title$</div>
+          </div>
+          <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+        </a>
+      $endif$
+    </div>
+  </main></div>
+  <footer>
+  </footer>
+</body>
+</html>

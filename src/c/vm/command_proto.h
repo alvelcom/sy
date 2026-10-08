@@ -1,0 +1,16 @@
+/* command.c:15:NF */ extern CmdName *CmdRouterFindNoRec (CmdRouter *router, u32 hash, Str name);
+/* command.c:42:NF */ extern CmdName *CmdRouterFind (CmdRouter *router, Str name);
+/* command.c:46:NF */ extern CmdRouter *CmdRouterCopy (Arena *a, CmdRouter *router);
+/* command.c:59:NF */ extern Cmd CmdRouterTrueFallback (CmdRouter *router);
+/* command.c:70:NF */ extern void CmdRouterRehash (CmdRouter *r);
+/* command.c:78:NF */ extern void CmdRouterRehashRecursively (CmdRouter *r);
+/* command.c:101:NF */ extern void CmdRouterAdd (Arena *a, CmdRouter *router, Str name, Cmd cmd);
+/* command.c:300:NF */ extern Value MkWrapCmd (VM *vm, Value cmd, Value location);
+/* command.c:379:NF */ extern Value MkClosure (Zone *z, Value cmd, VMFrameInfo fi, MemValues stack);
+/* command.c:421:NF */ extern Error vClosureToJSON (Value in, Writer w);
+/* command.c:424:NF */ extern Error vClosureFormat (Value in, struct Format fmt, Writer w);
+/* command.c:430:NF */ extern Error vClosurePretty (Value in, RichBlock b);
+/* command.c:434:NF */ extern Error vWrapCmdFormat (Value func, struct Format fmt, Writer w);
+/* command.c:452:NF */ extern Error vWrapCmdPretty (Value func, RichBlock b);
+/* command.c:492:NF */ extern Error VCall (VM *vm, Value func);
+/* command.c:557:NF */ extern Value VCall1 (VM *vm, Value func, Value in);

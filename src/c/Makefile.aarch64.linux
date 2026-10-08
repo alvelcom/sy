@@ -1,0 +1,6 @@
+COMPILER = gcc
+SED      = sed
+CC       = gcc
+MAKE     = make
+
+CFLAGS_PLATFORM = -march=armv8-a -D_GNU_SOURCE 

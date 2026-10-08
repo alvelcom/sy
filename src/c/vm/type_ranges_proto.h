@@ -1,0 +1,10 @@
+/* type_ranges.c:43:NF */ extern u128 vIntRangeHash (Value in, u128 chain);
+/* type_ranges.c:54:NF */ extern Error vIntRangeFormat (Value in, struct Format fmt, Writer w);
+/* type_ranges.c:66:NF */ extern Error vIntRangePretty (Value in, RichBlock b);
+/* type_ranges.c:78:NF */ extern Error vIntRangeIterate (Value in, ValueIterator it);
+/* type_ranges.c:101:NF */ extern isize vIntRangeLen (Value in);
+/* type_ranges.c:106:NF */ extern Value vIntRangeIn (Value in, Value el);
+/* type_ranges.c:118:NF */ extern Value vIntRangeIndexTake (Value in, isize idx);
+/* type_ranges.c:132:NF */ extern Value vIntRangeIndex (Value in, Value index);
+/* type_ranges.c:139:NF */ extern Value vIntRangeSlice (Value in, Value vbegin, Value vend);
+/* type_ranges.c:166:NF */ extern Value MkIntRange (Zone *z, i64 begin, i64 end, i64 step);

@@ -1,0 +1,10 @@
+COMPILER = gcc
+SED      = gsed
+CC       = gcc-15
+MAKE     = gmake
+
+CFLAGS_PLATFORM = -march=x86-64-v2 -maes
+LFLAGS_PLATFORM =
+SAN = 
+NSYNC_MAKE_OPTS = CC=gcc-15
+NSYNC_BUILD = $(NSYNC_DIR)/builds/x86_64.macos.gcc

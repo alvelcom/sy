@@ -1,0 +1,12 @@
+/* type_ip.c:25:NF */ extern Value MkIPv4 (u8 a, u8 b, u8 c, u8 d);
+/* type_ip.c:37:NF */ extern Value MkIPv4Net (u8 a, u8 b, u8 c, u8 d, u8 prefix);
+/* type_ip.c:46:NF */ extern Error VIPFormatRaw (Value in, Writer w);
+/* type_ip.c:64:NF */ extern Error VIPNetFormatRaw (Value in, Writer w);
+/* type_ip.c:84:NF */ extern Error vIPFormat (Value in, struct Format fmt, Writer w);
+/* type_ip.c:92:NF */ extern Error vIPNetFormat (Value in, struct Format fmt, Writer w);
+/* type_ip.c:100:NF */ extern Value vIPNetIn (Value net_, Value ip_);
+/* type_ip.c:121:NF */ extern Error vIPPretty (Value in, RichBlock b);
+/* type_ip.c:132:NF */ extern Error vIPNetPretty (Value in, RichBlock b);
+/* type_ip.c:143:NF */ extern Value vIPAddInt (Zone *z, Value a, Value b);
+/* type_ip.c:163:NF */ extern Value vIPSubInt (Zone *z, Value a, Value b);
+/* type_ip.c:179:NF */ extern Value vIPDivInt (Zone *z, Value a, Value b);

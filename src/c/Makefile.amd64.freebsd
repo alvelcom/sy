@@ -1,0 +1,10 @@
+COMPILER = gcc
+SED      = gsed
+CC       = gcc
+MAKE     = gmake
+
+CFLAGS_PLATFORM = -march=x86-64-v2 -maes
+LFLAGS_PLATFORM = -lsys
+SAN = 
+
+NSYNC_BUILD = $(NSYNC_DIR)/builds/x86_64.freebsd.gcc

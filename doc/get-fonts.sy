@@ -1,0 +1,23 @@
+
+fn main {
+    $css... := curl
+        -H "User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:151.0) Gecko/20100101 Firefox/151.0"
+        "https://fonts.googleapis.com/css2?family=Noto+Sans+Mono:wght@100..900&family=Noto+Serif:ital,wght@0,100..900;1,100..900&display=swap"
+
+    mkdir -p web/font
+
+    put $css | from list > font.css
+
+    for $line in $css {
+        if "src: url(" in $line {
+            "  src: url($url) format('woff2');" := $line
+            $family, $file := $url:slashes[-3], $url:slashes[-1]
+            $name := "$family-$file"
+            log $name
+            curl -s -o web/font/$name $url
+            $line = "  src: url(/font/$name) format('woff2');"
+        }
+
+        print $line
+    } > web/font.css
+}

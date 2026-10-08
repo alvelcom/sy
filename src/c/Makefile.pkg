@@ -1,0 +1,96 @@
+CROOT ?= $(error CROOT is not set)
+
+CROOT_ = $(abspath $(CROOT))
+
+PKG ?= $(CURDIR:$(abspath $(CROOT))/%=%)
+PKG_NAME ?= $(PKG)
+SOURCES = $(shell ls *.c | grep -vE '_test.c')
+OBJECTS = $(foreach src,$(SOURCES),$(basename $(src)).o)
+GENERATORS = $(wildcard gen_*) 
+TESTS = $(wildcard *_test.c)
+
+OBJECTS_NO_MAIN = $(subst main.o , , $(OBJECTS) )
+
+ARCH    ?= $(shell uname -m)
+KERNEL  ?= $(shell uname -s | tr '[:upper:]' '[:lower:]')
+include $(CROOT)/Makefile.$(ARCH).$(KERNEL)
+
+NSYNC_DIR   = $(CROOT)/dep/nsync
+NSYNC_BUILD ?= $(NSYNC_DIR)/builds/$(ARCH).$(KERNEL).$(COMPILER)
+
+SUBPKGS ?=
+DEPS ?=
+TEST_DEPS ?=
+TESTOPTS ?=
+
+SUBARCHIVES = $(foreach pkg,$(SUBPKGS),$(CROOT)/$(pkg)/pkg.o)
+SUBTESTS    = $(foreach pkg,$(SUBPKGS),$(CROOT)/$(pkg)/pkg.test)
+DEPS_       = $(foreach pkg,$(DEPS),$(CROOT)/$(pkg)/pkg.o)
+TEST_DEPS_  = $(foreach pkg,$(TEST_DEPS),$(CROOT)/$(pkg)/pkg.o)
+
+OPT ?= -O0 
+SAN ?= -fsanitize=address,leak,undefined,pointer-compare,pointer-subtract -fno-omit-frame-pointer -static-libasan -static-libubsan -pie -fpie 
+
+CFLAGS = -std=gnu23 $(SAN) $(CFLAGS_PLATFORM) $(OPT) -fstrict-flex-arrays -freg-struct-return  -fno-plt -fabi-version=10 -ffast-math -Wall  -Wno-sign-conversion -Werror -Wno-abi -DPKG="\"$(PKG_NAME)\"" -I$(CROOT)/ -I$(NSYNC_DIR)/public -ggdb
+
+LIBS = -lm -lpthread
+LIBDIRS =
+LFLAGS = $(SAN) $(OPT) $(LIBDIRS) $(LFLAGS_PLATFORM) -static-libgcc -ggdb
+
+$(NSYNC_BUILD)/nsync.a:
+	$(MAKE) -C $(NSYNC_BUILD) $(NSYNC_MAKE_OPTS) nsync.a
+
+pkg.o: $(OBJECTS)
+	@printf "\tld\t%s/%s\n" $(PKG) $@
+	@ld -r $^ -o $@
+	#gcc -flto=auto -ffat-lto-objects -r $^ -o $@
+
+$(OBJECTS): %.o: %.c
+	@printf "\t%s\t%s/%s\n" $(CC) $(PKG) $<
+	@$(CC) -c $(CFLAGS) $< -o $@
+
+%_proto.h: %.c
+	$(eval IN := $(notdir $<))
+	printf "\t%s\t%s/%s\n" proto $(PKG) $(IN)
+	$(CC) -S $(CFLAGS) -aux-info $@ $(IN) -o /dev/null
+	$(SED) -Ei '/ $(IN):[0-9]*:NF /!d;  /static/d;  s/;.*/;/' $@
+
+pkg.deps:
+	@printf "\t%s\t%s/%s\n" deps $(PKG) $@
+	@($(foreach src,$(SOURCES),$(CC) -MM $(CFLAGS) $(src) &&) true) > $@
+
+-include pkg.deps
+
+.PHONY: generate $(GENERATORS)
+generate: $(GENERATORS)
+$(GENERATORS):
+	./$@
+
+%/pkg.o:
+	$(MAKE) -sC $(dir $@) pkg.o
+
+$(CROOT)/testing/runner.o: $(CROOT)/testing/runner.c
+	$(MAKE) -C $(CROOT)/testing runner.o
+
+.PHONY: pkg.test
+pkg.test: $(TESTS) $(CROOT)/testing/runner.o $(OBJECTS_NO_MAIN) $(SUBARCHIVES) $(DEPS_) $(TEST_DEPS_)
+	bash $(CROOT)/testing/gen.sh $(PKG) $(TESTS) | gcc $(CFLAGS) $^ $(NSYNC_BUILD)/nsync.a -x c - $(LIBDIRS) $(LIBS) -o $@
+	./$@ ${TESTOPTS}
+
+.PHONY: test test-all subtest
+test: pkg.test
+test-all: pkg.test subtest
+subtest: $(SUBTESTS)
+
+.PHONY: $(SUBTESTS)
+$(SUBTESTS):
+	@$(MAKE) -s -C $(dir $@) test-all
+
+.NOTPARALLEL: clean-all
+.PHONY: clean-all clean-it
+clean-all: clean-it
+	@$(foreach pkg,$(SUBPKGS),$(MAKE) -sC $(CROOT)/$(pkg) clean-it;)
+clean-it:
+	rm -f *.o vgcore.* pkg.test pkg.a pkg.deps
+
+# vim: ft=make

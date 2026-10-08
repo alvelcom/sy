@@ -1,0 +1,10 @@
+COMPILER = gcc
+SED      = gsed
+CC       = gcc-15
+MAKE     = gmake
+
+CFLAGS_PLATFORM = -march=native -isysroot $(xcrun --show-sdk-path)
+LFLAGS_PLATFORM = -isysroot $(xcrun --show-sdk-path)
+SAN = 
+NSYNC_MAKE_OPTS = CC=gcc-15
+NSYNC_BUILD = $(NSYNC_DIR)/builds/aarch64.macos.gcc

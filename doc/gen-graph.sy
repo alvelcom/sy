@@ -1,0 +1,101 @@
+#!/usr/bin/env sy
+
+$listKeys := ["symbol", "builtin"]
+
+fn main {
+    $obj := {
+        files: {},
+
+        builtin: {},
+        fmt: {},
+        tutorial: {},
+        index: {},
+        symbol: {},
+        topic: {},
+        type: {},
+        word: {},
+    }
+
+    find . -name "*.rst"
+      | for "./$rst" {
+            $meta := meta $rst
+            if "title" not in $meta {
+                continue
+            }
+            $obj.files[$rst] = $meta
+
+            for $resource in (list fmt topic type word index tutorial) {
+                if $resource in $meta {
+                    $obj[$resource][$meta[$resource]] = $rst
+                }
+            }
+            for $resource in (list builtin symbol) {
+                for $sym in $meta[$resource] ?? [] {
+                    $obj[$resource][$sym] = $rst
+                }
+            }
+        }
+
+    # validate that next and prev are consistent
+    for $name, $fields in $obj.files {
+        if "next" not in $fields {
+            continue
+        }
+        $next := $fields.next
+        if $next not in $obj.files {
+            print "$name: next doesn't exists: $next"
+            continue
+        }
+        if "prev" not in $obj.files[$next] {
+            print "$name: $next is expected to have :prev: $name"
+            continue
+        }
+        $prev := $obj.files[$next].prev
+        if $prev != $name {
+            print "$name: $next is expected to have :prev: $name"
+        }
+    }
+
+    put $obj
+    print $obj@json > sitemap.json
+}
+
+fn meta $rst {
+    $block := (pandoc -t json $rst | from json).blocks[0]
+
+    "$name.rst" := $rst
+    $meta := { html: "/$name.html" }
+    if $block.t != "DefinitionList" {
+        put $meta
+        return
+    }
+
+    for [[$key], [[$value]]] in $block.c {
+        $key = stringify $key
+        $value = stringify $value
+        if $key in $listKeys {
+            $meta[$key][] = $value
+        } else {
+            $meta[$key] = $value
+        }
+    }
+    put $meta
+}
+
+fn stringify $item {
+    $typ := $item.t ?? "-list-"
+
+    if $typ == "Str" {
+        put $item.c
+    } else if $typ == "Space" {
+        put " "
+    } else if $typ == "Code" {
+        put $item.c[1]
+    } else if $typ == "Plain" {
+        for $inner in $item.c { stringify $inner } | concat
+    } else if $typ == "-list-" {
+        for $inner in $item { stringify $inner } | concat
+    } else {
+        panic Unknown type $typ
+    }
+}

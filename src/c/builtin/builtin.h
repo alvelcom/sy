@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2024-2026 Pavel Khusainov
+
+#pragma once
+
+#include "vm/command.h"
+
+extern Cmd CmdSystem;
+extern CmdRouter Builtins;
