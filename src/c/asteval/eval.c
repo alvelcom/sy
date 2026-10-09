@@ -251,6 +251,7 @@ static Error run(VM *vm, Interface extra);
 static Error for_(VM *vm, NodeFor *);
 static Error if_(VM *vm, NodeIf *);
 static Error while_(VM *vm, NodeWhile *);
+static Error arrow(VM *vm, NodeArrow *);
 static Error pipe_(VM *vm, NodeBinCmd *);
 static Error and(VM *vm, NodeBinCmd *);
 static Error or(VM *vm, NodeBinCmd *);
@@ -265,6 +266,7 @@ Error EvalCmd(VM *vm, NodeCmd cmd) {
     case NFor:      return for_(vm, cmd.for_);
     case NIf:       return if_(vm, cmd.if_);
     case NWhile:    return while_(vm, cmd.while_);
+    case NArrow:    return arrow(vm, cmd.arrow);
 
     case NRedirect: return redirect(vm, cmd.redirect);
     case NForward:  return forward(vm, cmd.forward);
@@ -827,6 +829,20 @@ static Error while_(VM *vm, NodeWhile *node) {
             return err;
         }
     }
+}
+
+static Error arrow(VM *vm, NodeArrow *arrow) {
+    if (arrow->cmd.type) {
+        return EvalCmd(vm, arrow->cmd);
+    }
+
+    Value v = expression(vm, arrow->expr);
+    Error err = AS(v, Error);
+    if (err.tab) {
+        return err;
+    }
+
+    return SinkPut(&vm->out, v);
 }
 
 struct pipeThreadArg {

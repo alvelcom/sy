@@ -234,6 +234,12 @@ static i32 nodeWalkEx(
             out += nodeWalkEx(n.block->stmts.a[i]._node, pre, post, arg, stack);
         }
         break;
+    case NArrow:
+        out += nodeWalkEx(
+            n.arrow->cmd.type ? n.arrow->cmd._node : n.arrow->expr._node,
+            pre, post, arg, stack
+        );
+        break;
     case NBinCmd: 
         out += nodeWalkEx(n.binCmd->left._node, pre, post, arg, stack);
         out += nodeWalkEx(n.binCmd->right._node, pre, post, arg, stack);

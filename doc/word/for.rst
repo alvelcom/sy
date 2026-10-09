@@ -18,8 +18,9 @@ iterate over items or stream of items
     <for>  = for [<decl>[, <decl>]] [in <expr>] <body>
     <body> = { <statements> }
            | if <expr> <body> 
+           | '->' <command>
+           | '->' <expression>
            | [pass]
-           | <command>
 
 Input
 -----
@@ -181,7 +182,7 @@ declarations.
 Direct Commands
 ---------------
 
-A single command can be written without using ``{ }``. This should feel similar
+A single command can be written using ``->``. This should feel similar
 to ``xargs -l1``, but with variables specified explicitly.
 
 .. container:: explain-table
@@ -191,20 +192,13 @@ to ``xargs -l1``, but with variables specified explicitly.
      :widths: 40 60
      
      * - run ``uptime`` on all hosts via ssh
-       - ``cat hosts.txt | for $h ssh $h uptime``
+       - ``cat hosts.txt | for $h -> ssh $h uptime``
 
      * - convert all jpg files to png
        - .. code::
 
            find . -name *.jpg |
-               for "{$f}.jpg" convert "$f.jpg" "$f.png"
-
-..
-
-    Discussion: this is, perhaps, too dense. Even if it's okay syntactically,
-    it is maybe worth to put an arrow before command::
-
-        cat hosts.txt | for $h -> ssh $h uptime
+               for "{$f}.jpg" -> convert "$f.jpg" "$f.png"
 
 
 See Also

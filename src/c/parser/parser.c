@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/buffered_io.h"
 #include "core/defer.h"
 #include "core/fmt.h"
 #include "core/strbuf.h"
@@ -49,11 +50,7 @@ typedef struct {
 #define PRINTF(p, fmt, ...) traceIndent(p); Printf(fmt "\n", ##__VA_ARGS__);
 
 static void traceIndent(parser *p) {
-    if (p->pos < p->lexems.len) {
-        Printf("%4d %4d ", p->lexems.a[p->pos].line, p->pos);
-    } else {
-        Printf("end  %4d ", p->pos);
-    }
+    Printf("%4d ", p->pos);
     for (i32 i = 0; i < p->traceDepth; i++) {
         if (i % 8 == 7) {
             Printf(": ");
@@ -170,9 +167,12 @@ static Lexem next(parser *p) {
     Lexem l = cur(p);
 
 #ifdef ENABLE_PARSER_TRACE
-    traceIndent(p);
-    LexemFormat((SrcLexem){p->src, l}, F(), StdOut);
-    Printf("\n");
+    {
+        traceIndent(p);
+        DECL_BUF_WRITER(buf, StdOut, 128);
+        LexemFormat((SrcLexem){p->src, l}, F(), buf);
+        FPutLit("\n", buf);
+    }
 #endif
 
     p->pos++;
@@ -204,6 +204,13 @@ static bool lexemText(parser *p, Str expected) {
     }
 
     return StrEqual(curText(p), expected);
+}
+
+static bool hasPrefix(parser *p, Str expected) {
+    return StrHasPrefix(
+        SUBSLICE(p->src, IDX(p->lexems, p->pos).begin, p->src.len),
+        expected
+    );
 }
 
 static Lexem expect(parser *p, enum Lex type, Str text) {
@@ -422,10 +429,8 @@ static NodeExpr maybeNumber(parser *p) {
     out.whole *= sign;
     next(p);
 
-    i32 pos = p->pos;
-    if (expectSymbols(p, S(".."), 0, NULL)) {
-        // this is probably a slice operation, not a number literal
-        p->pos = pos;
+    if (hasPrefix(p, S(".."))) {
+        // this is probably a slice or expand operation, not a number literal, pass
     } else if (!hasBase && expectSymbol(p, S(".")).type) {
         in = curText(p);
         if (cur(p).type != LWord) {
@@ -1215,6 +1220,10 @@ static NodeExpr binary(parser *p, i32 maxPrecedence) {
     }
 
     while (!eof(p)) {
+        if (hasPrefix(p, S("->"))) {
+            return left;
+        }
+
         u32 oldPos = p->pos;
         enum ExprOperator op = maybeOperator(p, ExprOps);
         if (op == ONull) {
@@ -1389,34 +1398,54 @@ static NodeCmd execution(parser *p) {
     return NodeExecToCmd(out);
 }
 
-static NodeCmd maybeBlock(parser *p) {
+static NodeCmd maybeBlockOrArrow(parser *p) {
     _TRACE(p);
 
     i32 pos = p->pos;
     CONSUME_ALL(p, LComment, LNewline, LIndent);
-    if (!lexemText(p, S("{"))) {
-        backtrack(p, pos);
-        return (NodeCmd){};
-    }
-
     i32 begin = p->pos;
-    ARENA_NEW(p->a, NodeBlock, out) {
-        .left = expectSymbol(p, S("{")),
-    };
-    out->stmts = statements(p);
-    out->right = expectSymbol(p, S("}"));
-    out->base = base(p, begin);
-    if (out->right.type == LNull) {
-        errorf(p, "Can't find ending bracket for the block");
+
+    if (lexemText(p, S("{"))) {
+        ARENA_NEW(p->a, NodeBlock, out) {
+            .left = expectSymbol(p, S("{")),
+        };
+        out->stmts = statements(p);
+        out->right = expectSymbol(p, S("}"));
+        out->base = base(p, begin);
+        if (out->right.type == LNull) {
+            errorf(p, "Can't find ending bracket for the block");
+        }
+
+        return NodeBlockToCmd(out);
     }
 
-    return NodeBlockToCmd(out);
+    if (expectSymbols(p, S("->"), 0, NULL)) {
+        NodeCmd  cmd = {};
+        NodeExpr expr = {};
+        if (isCommand(p)) {
+            cmd = primaryCommand(p);
+        } else {
+            expr = expression(p);
+        }
+        if (!cmd.type && !expr.type) {
+            errorf(p, "no expression or command after ->");
+        }
+        ARENA_NEW(p->a, NodeArrow, out) {
+            .base = base(p, begin),
+            .cmd = cmd,
+            .expr = expr,
+        };
+        return NodeArrowToCmd(out);
+    }
+
+    backtrack(p, pos);
+    return (NodeCmd){};
 }
 
 static NodeCmd block(parser *p) {
     _TRACE(p);
 
-    NodeCmd b = maybeBlock(p);
+    NodeCmd b = maybeBlockOrArrow(p);
     if (!b.type) {
         errorf(p, "Expected block '{ ... }', but got something else");
     }
@@ -1426,7 +1455,8 @@ static NodeCmd block(parser *p) {
 // <chain> = ø
 //         | if <expr> <chain>
 //         | { <block> }
-//         | <command>
+//         | -> <command>
+//         | -> <expr>
 //         | [pass]
 static NodeCmd forChain(parser *p) {
     _TRACE(p);
@@ -1443,16 +1473,15 @@ static NodeCmd forChain(parser *p) {
         return NodeForIfToCmd(out);
     }
 
-    NodeCmd block = maybeBlock(p);
+    NodeCmd block = maybeBlockOrArrow(p);
     if (block.type != NNull) {
         return block;
     }
 
     if (lexemText(p, S("pass"))) {
         next(p);
-        return (NodeCmd){};
     }
-    return primaryCommand(p);
+    return (NodeCmd){};
 }
 
 static NodeCmd while_(parser *p) {

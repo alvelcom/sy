@@ -39,6 +39,7 @@ const Str NodeNames[] = {
     [NSwitch]     = S("Switch"),
     [NSelect]     = S("Select"),
     [NBlock]      = S("Block"),
+    [NArrow]      = S("Arrow"),
     [NBinCmd]     = S("BinCmd"),
     [NRedirect]   = S("Redirect"),
     [NForward]    = S("Forward"),

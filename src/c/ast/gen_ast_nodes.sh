@@ -4,7 +4,7 @@ set -euo pipefail
 
 selectors="Field Index Slice Colon At PathSel Append"
 exprs="Sel Convert Var Underscore Path Str Word Bool Nil Num QuotedStr Array Map Func InlineExpr InlineCmd Curry Unary Binary Expand"
-cmds="Exec For ForIf If While Switch Select Block BinCmd Redirect Forward"
+cmds="Exec For ForIf If While Switch Select Block Arrow BinCmd Redirect Forward"
 stmts="CmdStmt Assign Defer Import"
 extra="Opt Arg"
 

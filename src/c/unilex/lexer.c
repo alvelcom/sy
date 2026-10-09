@@ -68,8 +68,7 @@ Error lexemFormat(void *self, struct Format fmt, Writer w) {
     return FPrintf(
         w, "%zs(%d %d %d):%d",
         LexTypes[l->type],
-        l->space, l->begin, l->end,
-        l->line
+        l->space, l->begin, l->end
     );
 }
 
@@ -105,7 +104,7 @@ Lexems Lexer(Arena *a, Str in, SourcePos offset, SourceErrors *errs) {
     lexer l = {
         .arena = a,
         .in = in,
-        .built.line = 1,
+        .built = {},
         .offset = offset,
         .errs = errs,
     };
@@ -131,14 +130,9 @@ static void emit(lexer *l, enum Lex type) {
         .type  = type,
         .space = l->built.space,
         .begin = l->built.begin,
-        .end   = l->built.end,
-        .line  = l->built.line,
+        .end   = l->built.end
     };
     APPEND(l->out, lexem);
-
-    if (lexem.end > lexem.space && l->in.a[lexem.end-1] == '\n') {
-        l->built.line++;
-    }
 
     l->built.space = l->built.end;
     l->built.begin = l->built.end;

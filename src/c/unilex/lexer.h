@@ -35,8 +35,6 @@ typedef struct Lexem {
     i32 space; // position of a space before text
     i32 begin; // the first actual char position
     i32 end;   // the first char right after the lexem
-
-    u32 line;
 } Lexem;
 
 DEFINE_SLICE(Lexem, Lexems);

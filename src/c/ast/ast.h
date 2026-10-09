@@ -301,6 +301,15 @@ typedef struct NodeBlock {
     Lexem left, right; // brackets
 } NodeBlock;
 
+// `-> stmt`
+// `-> expr`
+typedef struct NodeArrow {
+    NodeBase base;
+
+    NodeCmd  cmd;
+    NodeExpr expr;
+} NodeArrow;
+
 // `--name=$var`
 // `--name|--altname=$var`
 typedef struct NodeOpt {

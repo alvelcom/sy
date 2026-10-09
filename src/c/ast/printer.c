@@ -404,6 +404,18 @@ void NodeFormat(Node n, struct Format fmt, Writer w) {
         if (!printBracket) FPutLit("}", w);
         break;
 
+    case NArrow:
+        if (!printBracket) FPutLit("-> ", w);
+        if (fmt.width < 0) fmt.width = 0;
+        fmt.width += 1;
+
+        if (n.arrow->cmd.type) {
+            FIELD("", arrow, cmd, "", "");
+        } else {
+            FIELD("", arrow, expr, "", "");
+        }
+        break;
+
     case NIf:
         if (!printType) FPutLit("if", w);
         FIELD("", if_, cond, " ", " ");

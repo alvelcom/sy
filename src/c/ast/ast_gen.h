@@ -37,6 +37,7 @@ enum Node : u32 {
     NSwitch,
     NSelect,
     NBlock,
+    NArrow,
     NBinCmd,
     NRedirect,
     NForward,
@@ -84,6 +85,7 @@ typedef struct NodeWhile      NodeWhile;
 typedef struct NodeSwitch     NodeSwitch;
 typedef struct NodeSelect     NodeSelect;
 typedef struct NodeBlock      NodeBlock;
+typedef struct NodeArrow      NodeArrow;
 typedef struct NodeBinCmd     NodeBinCmd;
 typedef struct NodeRedirect   NodeRedirect;
 typedef struct NodeForward    NodeForward;
@@ -133,6 +135,7 @@ typedef struct {
         NodeSwitch     *switch_;
         NodeSelect     *select;
         NodeBlock      *block;
+        NodeArrow      *arrow;
         NodeBinCmd     *binCmd;
         NodeRedirect   *redirect;
         NodeForward    *forward;
@@ -285,6 +288,7 @@ typedef union NodeCmd {
             NodeSwitch     *switch_;
             NodeSelect     *select;
             NodeBlock      *block;
+            NodeArrow      *arrow;
             NodeBinCmd     *binCmd;
             NodeRedirect   *redirect;
             NodeForward    *forward;
@@ -302,6 +306,7 @@ typedef union NodeCmd {
 #define NodeSwitchToCmd(n)      ((NodeCmd){.type = NSwitch, .switch_ = (n)})
 #define NodeSelectToCmd(n)      ((NodeCmd){.type = NSelect, .select = (n)})
 #define NodeBlockToCmd(n)       ((NodeCmd){.type = NBlock, .block = (n)})
+#define NodeArrowToCmd(n)       ((NodeCmd){.type = NArrow, .arrow = (n)})
 #define NodeBinCmdToCmd(n)      ((NodeCmd){.type = NBinCmd, .binCmd = (n)})
 #define NodeRedirectToCmd(n)    ((NodeCmd){.type = NRedirect, .redirect = (n)})
 #define NodeForwardToCmd(n)     ((NodeCmd){.type = NForward, .forward = (n)})
@@ -318,6 +323,7 @@ typedef union NodeCmd {
         case NSwitch    :     \
         case NSelect    :     \
         case NBlock     :     \
+        case NArrow     :     \
         case NBinCmd    :     \
         case NRedirect  :     \
         case NForward   :     \
