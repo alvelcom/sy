@@ -1486,10 +1486,13 @@ static Value inlineCmd(VM *vm, NodeCmd cmd) {
 
     Error err = EvalCmd(vm, cmd);
     if (err.tab) {
+        SinkDiscard(&vm->out);
         return PackIface(err);
     }
+    FREE(SinkFlushln(&vm->out));
 
     Value result = BoxFinalize(&box->box);
+    SinkDiscard(&vm->out);
     err = AS(result, Error);
     if (ErrEq(err, ErrEOF)) {
         FREE(err);

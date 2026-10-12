@@ -94,6 +94,10 @@ Error SinkFlushln(Sink *sink) {
     return NoError;
 }
 
+void SinkDiscard(Sink *sink) {
+    sink->pending.len = 0;
+}
+
 Error SinkPut(Sink *sink, CONSUME Value v) {
     if (sink->imp.tab == &EmptySinkImp) {
         VRelease(v);
@@ -632,6 +636,8 @@ END_IMPLEMENT
 
 static Error capturePut(void *self, CONSUME Value v) {
     Capture *c = self;
+    NSyncMuLock(&c->lock);
+    defer { NSyncMuUnlock(&c->lock); }
 
     VSEEN(v, CODE_LOCATION);
 
@@ -641,6 +647,8 @@ static Error capturePut(void *self, CONSUME Value v) {
 
 static Error capturePutBatch(void *self, CONSUME Value batch) {
     Capture *c = self;
+    NSyncMuLock(&c->lock);
+    defer { NSyncMuUnlock(&c->lock); }
 
     VSEEN(batch, CODE_LOCATION);
 
