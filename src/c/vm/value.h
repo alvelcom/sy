@@ -839,6 +839,7 @@ Value MkList(Zone *z, i32 len, i32 cap);
 Value MkListFromValues(Values in);
 Value VListAppend(Zone *z, Value list, Value v);
 Values VListValues(Value list);
+void VListGrow(Zone *z, MemValue *m, isize len);
 
 Value MkMap(Zone *z, isize cap);
 Value MkMapFromStr2s(Zone *z, Str2s keyValues);

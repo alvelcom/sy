@@ -49,6 +49,11 @@ typedef struct FuncRouter {
     FuncDef    *func;
 } FuncRouter;
 
+typedef struct FileScope {
+    bool cookieAllocated;
+    i32  cookie;
+} FileScope;
+
 typedef struct Scope {
     ScopeType  type;
     bool incremental; // true for repl, allows to redefine functions
@@ -56,11 +61,15 @@ typedef struct Scope {
     Str name; // for debugging purposes
     Str funcName;
                      
+
+    FileScope *file;
+
     Scope    *parent;
     Frame    *frame;
     VarDefs   vars;  // all variables used in this scope
     FuncDefs  funcs; // all functions defined in this scope
     FuncCalls calls; // all functions calls in this scope
+
 
     PipeInstances pipes;
     Scopes childs;

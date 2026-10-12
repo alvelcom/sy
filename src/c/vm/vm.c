@@ -23,9 +23,14 @@ static Error heapFormat(void *self, struct Format fmt, Writer w) {
     );
 }
 
+static Error cookieFormat(void *self, struct Format fmt, Writer w) {
+    return FPrintf(w, "Cookie(%d)", (i32)(intptr_t)self);
+}
+
 TYPE_INFO_ZERO(GlobalVarLoc, .Format=globalFormat);
 TYPE_INFO_ZERO(LocalVarLoc,  .Format=localFormat);
 TYPE_INFO_ZERO(HeapVarLoc,   .Format=heapFormat);
+TYPE_INFO_ZERO(CookieVarLoc, .Format=cookieFormat);
 TYPE_INFO_ZERO(EnvVarLoc);
 
 TYPE_INFO_FIELDS(VMFrameInfo)
@@ -49,6 +54,7 @@ void InitVM(VM *vm, Global *global) {
 
         .cwd.v = MkCWD(NULL),
         .env.v = MkEmptyMap,
+        .cookies.v = MkEmptyList,
 
         .in  = MkIface(EmptySource, (Empty *)NULL),
         .out = (Sink){
@@ -72,12 +78,14 @@ void VMNewThread(VM *child, VM *parent) {
     VRelease(child->cwd.v);
     child->cwd.v = VReference(parent->cwd.v);
     child->env.v = VReference(parent->env.v);
+    child->cookies.v = VReference(parent->cookies.v);
     child->jobToken = parent->jobToken;
 }
 
 void FreeVM(VM *vm) {
     MClean(&vm->cwd);
     MClean(&vm->env);
+    MClean(&vm->cookies);
 
     ARCFree(vm->inFreer);
     ARCFree(vm->out.arc);

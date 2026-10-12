@@ -207,6 +207,9 @@ static bool lexemText(parser *p, Str expected) {
 }
 
 static bool hasPrefix(parser *p, Str expected) {
+    if (eof(p)) {
+        return false;
+    }
     return StrHasPrefix(
         SUBSLICE(p->src, IDX(p->lexems, p->pos).begin, p->src.len),
         expected

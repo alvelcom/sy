@@ -36,6 +36,7 @@ typedef struct {
     MuMemValues vars;
     Arena *codeArena;
     Cmd    system;
+    i32    cookies;
 } Global;
 
 typedef struct {
@@ -54,6 +55,7 @@ typedef struct ALIGN_CACHE_LINE VM {
 
     MemValue cwd;
     MemValue env;
+    MemValue cookies;
     Value fakePC;
 
     Source in;
@@ -232,6 +234,7 @@ IMPLEMENT_PROTO(TI, GlobalVarLocTI, void);
 IMPLEMENT_PROTO(TI, LocalVarLocTI,  void);
 IMPLEMENT_PROTO(TI, HeapVarLocTI,   void);
 IMPLEMENT_PROTO(TI, EnvVarLocTI,    void);
+IMPLEMENT_PROTO(TI, CookieVarLocTI, void);
 
 void GlobalGrowVars(Global *global, i32 target);
 
@@ -239,6 +242,8 @@ void GlobalGrowVars(Global *global, i32 target);
 #define MkLocalVarLoc(idx)     (Interface){ .tab = (void *)&LocalVarLocTI,  .data = (uintptr_t)(idx) }
 #define MkHeapVarLoc(idx, sub) (Interface){ .tab = (void *)&HeapVarLocTI,  .data = ((uintptr_t)(idx) | (uintptr_t)(sub)<<32) }
 #define MkEnvVarLoc()          (Interface){ .tab = (void *)&EnvVarLocTI }
+#define MkCookieVarLoc(idx)    (Interface){ .tab = (void *)&CookieVarLocTI, .data = (uintptr_t)(idx) }
+
 
 static inline VarRef FollowVarLoc(VM *vm, Interface var) {
     const TypeInfo *tab = (void *)var.tab;
@@ -267,6 +272,18 @@ static inline VarRef FollowVarLoc(VM *vm, Interface var) {
     }
     if (tab == &EnvVarLocTI) {
         return (VarRef){ &vm->env, NULL };
+    }
+    if (tab == &CookieVarLocTI) {
+        i32 index = (intptr_t)var.self;
+        isize len = VLen(vm->cookies.v);
+        if (unlikely(index >= len)) {
+            VListGrow(vm->zone, &vm->cookies, index + 1);
+        }
+        Error err = {};
+        defer { assert(err.tab == NULL); }
+        return (VarRef){
+            VIndexUpdate(vm->zone, &vm->cookies, MkInt(index), &err) 
+        };
     }
 
     Panicf("bad var location: %v", var);

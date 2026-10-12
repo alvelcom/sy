@@ -259,13 +259,6 @@ i8 vGenericListCompare(Value a, Value b) {
     return CLAMP(la - lb, (isize)-1, (isize)+1);
 }
 
-MemValue *ListIdx(Value ref, u32 idx) {
-    assert(ref.tag == VTList);
-    assert(idx >= 0);
-    assert(idx < ref.list.end - ref.list.begin);
-    return &UnpackTightPtr(ref.list.ptr)->a[ref.list.begin + idx];
-}
-
 Value ListCopy(Zone *z, Value in, u32 cap) {
     Stored *old = UnpackTightPtr(in.list.ptr);
     isize len = in.list.end - in.list.begin;
@@ -414,8 +407,12 @@ Value VListAppend(Zone *z, CONSUME Value ref, CONSUME Value v) {
         ref = new;
     }
 
-    s->refsEnd += 1;
-    s->a[ref.list.end].v = v;
+    if (ref.list.end < s->refsEnd) {
+        MSet(&s->a[ref.list.end], v);
+    } else {
+        s->refsEnd = ref.list.end + 1;
+        s->a[ref.list.end].v = v;
+    }
     ref.list.end += 1;
     return ref;
 }
@@ -532,3 +529,9 @@ Error VListIterate(Value CONSUME ref, ValueIterator it) {
     return NoError;
 }
 
+void VListGrow(Zone *z, MemValue *m, isize len) {
+    isize cur = VListLen(m->v);
+    for (i32 i = cur; i < len; i++) {
+        m->v = VListAppend(z, m->v, MkNull);
+    }
+}

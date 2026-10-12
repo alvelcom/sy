@@ -102,6 +102,11 @@ void ScopePass(
         .lastCall = s->calls.len,
         .lastChild = s->childs.len,
     };
+    
+    if (s->file == NULL) {
+        ARENA_NEW(a, FileScope, fs) {};
+        s->file = fs;
+    }
 
     pass1(&ctx, stmts);
     if (errs->len) {
@@ -591,6 +596,7 @@ static void func(NodeFunc *f, struct pass *ctx) {
             .funcName = fullName,
             .type = STFunc,
             .parent = ctx->scope,
+            .file = ctx->scope->file,
             .router.default_ = MkIface(CmdRouterCmd, &ctx->scope->router),
         },
         .func = f,
@@ -633,6 +639,7 @@ static void pipe_(NodeBinCmd *p, struct pass *ctx) {
             ),
             .funcName = ctx->scope->funcName,
             .parent = ctx->scope,
+            .file = ctx->scope->file,
             .router.default_ = MkIface(CmdRouterCmd, &ctx->scope->router),
         },
         .pipe = p,
@@ -648,9 +655,26 @@ static void pipe_(NodeBinCmd *p, struct pass *ctx) {
     NodeWalk(p->right._node, pass1Usage, ctx);
 }
 
-static void varUsage(NodeVar *var, struct pass *ctx) {
+static bool varPredefined(NodeVar *var, struct pass *ctx) {
     if (StrEqual(var->name, S("env"))) {
         var->base.interp = MkEnvVarLoc();
+        return true;
+    }
+
+    if (StrEqual(var->name, S("cookie"))) {
+        if (!ctx->scope->file->cookieAllocated) {
+            ctx->scope->file->cookie = ctx->vm->global->cookies++;
+            ctx->scope->file->cookieAllocated = true;
+        }
+        var->base.interp = MkCookieVarLoc(ctx->scope->file->cookie);
+        return true;
+    }
+
+    return false;
+}
+
+static void varUsage(NodeVar *var, struct pass *ctx) {
+    if (varPredefined(var, ctx)) {
         return;
     }
 
@@ -695,8 +719,7 @@ static void varUsage(NodeVar *var, struct pass *ctx) {
 }
 
 static void varDeclaration(NodeVar *var, struct pass *ctx) {
-    if (StrEqual(var->name, S("env"))) {
-        var->base.interp = MkEnvVarLoc();
+    if (varPredefined(var, ctx)) {
         return;
     }
 
@@ -762,6 +785,7 @@ static void pass1NewScope(Node n, struct pass *ctx) {
         .name = APrintf(ctx->arena, "%s~%s", ctx->scope->name, NodeNames[n.type]),
         .funcName = ctx->scope->funcName,
         .parent = ctx->scope,
+        .file = ctx->scope->file,
         .frame = ctx->scope->frame,
         .router.default_ = MkIface(CmdRouterCmd, &ctx->scope->router),
     };
