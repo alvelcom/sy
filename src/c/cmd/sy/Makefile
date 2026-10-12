@@ -18,10 +18,10 @@ sy: $(OBJECTS) $(SUBARCHIVES) $(NSYNC_BUILD)/nsync.a
 	@(cd $(CROOT) && echo $(SUBPKGS) | tr ' ' '\n' | sed 's,$$,/pkg.o,' | xargs ls -shCS | sed 's,/pkg.o,      ,g')
 	@printf "\t$(CC)\t$@\n"
 	$(CC) $(LFLAGS) $^ $(LIBS) -o $@ 
-	cp $@ $@.strip
-	strip $@.strip
-	gzip -fk $@.strip
-	@ls -sh $@ $@.*
+	@cp $@ $@.strip
+	@strip $@.strip
+	@gzip -fk $@.strip
+	@ls -sh $@ $@.strip $@.strip.gz
 
 .PHONY: run
 run: build
