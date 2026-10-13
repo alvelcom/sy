@@ -19,13 +19,14 @@ typedef struct {
 
     Str src;
     Lexems lexems;
+    CommentGroups comments;
     SourceErrors errs;
     SourcePos offset;
 
-    u32 pos;
-
     Str currentStatementIndent;
 
+    u32 pos;
+    i32 commentPos;
     i32 traceDepth;
 } parser;
 
@@ -170,7 +171,7 @@ static Lexem next(parser *p) {
     {
         traceIndent(p);
         DECL_BUF_WRITER(buf, StdOut, 128);
-        LexemFormat((SrcLexem){p->src, l}, F(), buf);
+        LexemFormat(p->src, l, buf);
         FPutLit("\n", buf);
     }
 #endif
@@ -230,6 +231,10 @@ static Lexem expectSymbol(parser *p, Str text) {
 }
 
 static bool expectSymbols(parser *p, Str text, int n, Lexem *lexems) {
+    if (!hasPrefix(p, text)) {
+        return false;
+    }
+
     _TRACEF(p, "%q", text);
 
     assert(n == 0 || text.len <= n);
@@ -349,6 +354,73 @@ static bool statementContinues(parser *p) {
     default:
         abort();
     }
+}
+
+static bool strAdjLines(Str a) {
+    if (a.len > 0 && a.a[0] == '\r') {
+        a = SHIFT(a, 1);
+    }
+    if (a.len > 0 && a.a[0] == '\n') {
+        a = SHIFT(a, 1);
+    }
+    for (isize i = 0; i < a.len; i++) {
+        switch (a.a[i]) {
+        case ' ': case '\t':
+            continue;
+        default:
+            return false;
+        }
+    }
+    return true;
+}
+
+static CommentGroup *commentBefore(parser *p, u32 pos) {
+    if (pos >= p->lexems.len || p->commentPos >= p->comments.len) {
+       return NULL;
+    }
+
+    SourcePos begin = p->offset + p->lexems.a[pos].space;
+    for (; p->commentPos + 1 < p->comments.len; p->commentPos++) {
+        if (p->comments.a[p->commentPos+1].range.end >= begin) {
+            break;
+        }
+    }
+    CommentGroup *comment = &IDX(p->comments, p->commentPos);
+    if (comment->range.end >= begin) {
+        return NULL;
+    }
+    
+    Str inbetween = SUBSLICE(
+        p->src, comment->range.end - p->offset, begin - p->offset
+    );
+    if (!strAdjLines(inbetween)) {
+        return NULL;
+    }
+    return comment;
+}
+
+static CommentGroup *commentAfter(parser *p, u32 pos) {
+    if (pos >= p->lexems.len || p->commentPos >= p->comments.len) {
+       return NULL;
+    }
+
+    SourcePos end = p->offset + p->lexems.a[pos].end;
+    for (; p->commentPos < p->comments.len; p->commentPos++) {
+        if (end <= p->comments.a[p->commentPos].range.begin) {
+            break;
+        }
+    }
+    if (p->commentPos >= p->comments.len) {
+        return NULL;
+    }
+    CommentGroup *comment = &IDX(p->comments, p->commentPos);
+    Str inbetween = SUBSLICE(
+        p->src, end - p->offset, comment->range.begin - p->offset
+    );
+    if (!strAdjLines(inbetween)) {
+        return NULL;
+    }
+    return comment;
 }
 
 // and now the actual grammar
@@ -1465,7 +1537,6 @@ static NodeCmd forChain(parser *p) {
     _TRACE(p);
 
     i32 begin = p->pos;
-
     Lexem if_ = expect(p, LWord, S("if"));
     if (if_.type != LNull) {
         ARENA_NEW(p->a, NodeForIf, out) {
@@ -1914,15 +1985,16 @@ static NodeOpt *opt(parser *p) {
 
     if (curSpaced(p)) {
     } else {
-        out->equal = expectSymbol(p, S("="));
-        if (!out->equal.type) {
-            errorf(p, "option expects an equal sign");
+        Lexem equal = expectSymbol(p, S("="));
+        if (!equal.type) {
+            errorf(p, "unexpected symbol inside an option");
             return NULL;
         }
     }
 
     out->var = declaration(p);
     out->base = base(p, oldPos);
+    out->doc = commentAfter(p, p->pos-1);
     return out;
 }
 
@@ -1992,10 +2064,13 @@ static Str funcName(parser *p) {
 
 static NodeFunc *func(parser *p) {
     _TRACE(p);
+
     i32 begin = p->pos;
     expect(p, LWord, S("fn"));
 
-    ARENA_NEW(p->a, NodeFunc, f) {};
+    ARENA_NEW(p->a, NodeFunc, f) {
+        .doc = commentBefore(p, begin),
+    };
 
     while (lexemType(p, LWord)) {
         APPEND_ARENA(p->a, f->names, funcName(p));
@@ -2136,10 +2211,110 @@ static NodeStmts statements(parser *p) {
     };
 }
 
+static CommentGroups joinComments(
+    Arena *a, Str in, SourcePos offset, Lexems lexems
+) {
+    // preprocess all comments and store them in one big array in an arena,
+    // so that later we can reference its slices without extra allocations
+    Strs tmp = {};
+    Lexems comments = {};
+    defer {
+        free(tmp.a);
+        free(comments.a);
+    }
+    for (i32 i = 0; i < lexems.len; i++) {
+        Lexem l = lexems.a[i];
+        if (l.type != LComment) {
+            continue;
+        }
+        Str line = SUBSLICE(in, l.begin, l.end);
+        if (StrHasPrefix(line, S("!"))) {
+            continue;
+        }
+        if (StrHasPrefix(line, S(" "))) {
+            line = SHIFT(line, 1);
+        }
+        APPEND(tmp, StrTrimSpacesRight(line));
+        APPEND(comments, l);
+    }
+    Strs texts = ARENA_COPY_SLICE(a, Strs, tmp);
+
+    CommentGroups result = {};
+    defer { free(result.a); }
+    for (i32 i = 0; i < comments.len; ) {
+        i32 j = i + 1;
+        for (; j < comments.len; j++) {
+            Str inbetween = SUBSLICE(
+                in, comments.a[j-1].end, comments.a[j].space
+            );
+
+            // drop leading \r and \n
+            if (StrHasPrefix(inbetween, S("\r"))) {
+                inbetween = SHIFT(inbetween, 1);
+            }
+            if (StrHasPrefix(inbetween, S("\n"))) {
+                inbetween = SHIFT(inbetween, 1);
+            }
+
+            // extra line breaks a comment group
+            if (StrIndexByte(inbetween, '\n') != -1) {
+                break;
+            }
+
+            // symbols other than space also break a comment group
+            if (StrTrimSpacesRight(inbetween).len > 0) {
+                break;
+            }
+        }
+
+        CommentGroup group = {
+            .range = {
+                offset + comments.a[i].space,
+                offset + comments.a[j-1].end
+            },
+            .text = SUBSLICE(texts, i, j)
+        };
+        APPEND(result, group);
+        i = j;
+    }
+    return ARENA_COPY_SLICE(a, CommentGroups, result);
+}
+
+
+static void preprocess(parser *p) {
+    p->comments = joinComments(p->a, p->src, p->offset, p->lexems);
+
+    // filter out comments and empty lines inplace
+    Lexems filtered = { p->lexems.a, 0, p->lexems.cap };
+    for (i32 i = 0; i < p->lexems.len; ) {
+        enum Lex prev = filtered.len > 0 ? LAST(filtered).type : LNewline;
+        Lexem cur = p->lexems.a[i];
+        if (cur.type == LNewline && prev == LIndent) {
+            filtered.len--;
+            i++;
+        } else if (cur.type == LNewline && prev == LNewline) {
+            i++;
+        } else if (cur.type == LComment) {
+            i++;
+        } else {
+            APPEND_LOCAL(filtered, cur);
+            i++;
+        }
+    }
+    p->lexems = filtered;
+}
+
 NodeStmts SyParse(
     Arena *a, Str src, Lexems lexems, SourcePos offset, SourceErrors *fe
 ) {
-    parser p = { a, src, lexems, *fe, offset, 0 };
+    parser p = {
+        .a = a,
+        .src = src,
+        .lexems = lexems, 
+        .errs = *fe,
+        .offset = offset
+    };
+    preprocess(&p);
     NodeStmts out = statements(&p);
     *fe = p.errs;
     return out;
@@ -2169,7 +2344,15 @@ static NodeStmt wrapExpr(Arena *a, NodeExpr expr) {
 NodeStmts SyREPLParse(
     Arena *a, Str src, Lexems lexems, SourcePos offset, SourceErrors *fe
 ) {
-    parser p = { a, src, lexems, *fe, offset, 0 };
+    parser p = {
+        .a = a,
+        .src = src,
+        .lexems = lexems, 
+        .errs = *fe,
+        .offset = offset
+    };
+    preprocess(&p);
+
     if (isExpression(&p)) {
         NodeExpr expr = expression(&p);
         if (expr.type && p.errs.len == 0 && eof(&p)) {
@@ -2180,8 +2363,11 @@ NodeStmts SyREPLParse(
         for (i32 i = 0; i < p.errs.len; i++) {
             free(p.errs.a[i]);
         }
+        // reset parser
         p.errs.len = 0; // reuse an array
-        p = (parser){ a, src, lexems, p.errs, offset, 0 };
+        p.pos = 0;
+        p.currentStatementIndent = EmptyStr;
+        p.traceDepth = 0;
     }
 
     NodeStmts out = statements(&p);

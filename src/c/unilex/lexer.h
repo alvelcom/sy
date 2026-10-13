@@ -26,26 +26,17 @@ enum Lex : u8 {
     LEnd,
 };
 
-extern char *LexTypes[LEnd];
-
 typedef struct Lexem {
     enum Lex type;
 
-    // all offsets are in bytes:
+    // all offsets are in bytes, 0-based
     i32 space; // position of a space before text
     i32 begin; // the first actual char position
     i32 end;   // the first char right after the lexem
 } Lexem;
+TYPE_INFO_PROTO(Lexem);
 
 DEFINE_SLICE(Lexem, Lexems);
 
-typedef struct SrcLexem {
-    Str   src;
-    Lexem lexem;
-} SrcLexem;
-
-TYPE_INFO_PROTO(Lexem);
-TYPE_INFO_PROTO(SrcLexem);
-
-Error  LexemFormat(SrcLexem sl, struct Format fmt,  Writer w);
+Error LexemFormat(Str src, Lexem l,  Writer w);
 Lexems Lexer(Arena *a, Str in, SourcePos offset, SourceErrors *errs);

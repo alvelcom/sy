@@ -17,6 +17,7 @@ typedef i32 SourcePos;
 typedef struct {
     SourcePos begin, end; // [begin, end)
 } SourceRange;
+TYPE_INFO_PROTO(SourceRange);
 
 struct SourceError {
     SourceRange range;

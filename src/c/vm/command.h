@@ -100,8 +100,8 @@ typedef struct ArgDst {
     Interface varLoc;
 
     Str    name; // argument name for error messages
-    Str    description;
     Str    fmt;
+    Str    description;
     FmtCmd fmtCmd;
 } ArgDst;
 DEFINE_SLICE(ArgDst, ArgDsts);

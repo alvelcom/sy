@@ -1,12 +1,21 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2024-2026 Pavel Khusainov
 
-#include "ast/ast.h"
-
-#include "core/fmt.h"
 #include "core/defer.h"
+#include "core/fmt.h"
+#include "core/reflection.h"
 
+#include "ast/ast.h"
 #include "ast/printer.h"
+
+// NodeTI is defined in printer.c
+TYPE_INFO_SLICE(Node, Nodes);
+TYPE_INFO_FIELDS(CommentGroup)
+    TIFIELD(CommentGroup, range, &SourceRangeTI),
+    TIFIELD(CommentGroup, text,  &StrsTI),
+END_TYPE_INFO_FIELDS
+TYPE_INFO_SLICE(CommentGroup, CommentGroups);
+
 
 #define OP(str, t1, t2, s1, s2, p) {    \
         .text = S(str),                 \

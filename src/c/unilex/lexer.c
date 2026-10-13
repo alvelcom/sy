@@ -1,43 +1,22 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2024-2026 Pavel Khusainov
 
-#include "unilex/lexer.h"
-
-#include <stdarg.h>
 #include <string.h>
-#include <wctype.h>
 
-#include "core/fmt.h"
-#include "core/strbuf.h"
 #include "core/defer.h"
+#include "core/fmt.h"
 #include "core/reflection.h"
+#include "core/strbuf.h"
 #include "core/unicode.h"
 
-char *LexTypes[LEnd] = {
-    [LNull]    = "null",
-    [LSymbol]  = "symbol",
-    [LWord]    = "word",
-    [LNewline] = "newline",
-    [LIndent]  = "indent",
-    [LQuote]   = "quote",
-    [LEscaped] = "escaped",
-    [LComment] = "comment",
-};
-
-enum error : i16 {
-    ENone,
-    EQuoteNotClosed,
-    EEscape,
-    EHexDigit,
-    EInterpolation,
-    EMax
-};
+#include "unilex/lexer.h"
 
 typedef struct {
     Arena *arena;
 
     Str in;
     Lexems out;
+    Lexems comments;
     SourceErrors *errs;
 
     Lexem built;
@@ -53,32 +32,39 @@ typedef struct {
     i32 angleQuoteBalance;
 } lexer;
 
-Error LexemFormat(SrcLexem sl, struct Format fmt, Writer w) {
+static char *LexTypes[LEnd] = {
+    [LNull]    = "null",
+    [LSymbol]  = "symbol",
+    [LWord]    = "word",
+    [LNewline] = "newline",
+    [LIndent]  = "indent",
+    [LQuote]   = "quote",
+    [LEscaped] = "escaped",
+    [LComment] = "comment",
+};
+
+Error LexemFormat(Str src, Lexem l, Writer w) {
+    assert(l.type >= 0 && l.type < LEnd);
     return FPrintf(
-        w,
-        "%zs(%d, `%s`)",
-        LexTypes[sl.lexem.type],
-        sl.lexem.begin - sl.lexem.space,
-        StrSlice(sl.src, sl.lexem.begin, sl.lexem.end)
+        w, "%zs(%d, `%s`)",
+        LexTypes[l.type],
+        l.begin - l.space,
+        SUBSLICE(src, l.begin, l.end)
     );
 }
 
 Error lexemFormat(void *self, struct Format fmt, Writer w) {
     Lexem *l = self;
+    assert(l->type >= 0 && l->type < LEnd);
     return FPrintf(
-        w, "%zs(%d %d %d):%d",
+        w, "%zs(%d %d %d)",
         LexTypes[l->type],
         l->space, l->begin, l->end
     );
 }
 
-Error srcLexemFormat(void *self, struct Format fmt, Writer w) {
-    SrcLexem *sl = self;
-    return LexemFormat(*sl, fmt, w);
-}
-
 TYPE_INFO(Lexem, .Format = lexemFormat);
-TYPE_INFO(SrcLexem, .Format = srcLexemFormat);
+TYPE_INFO_SLICE(Lexem, Lexems);
 
 // This follows the Rob Pike's idea for the golang lexer: the lexer is split
 // into multiple states, each state is implemented as a function that in turn
@@ -104,15 +90,13 @@ Lexems Lexer(Arena *a, Str in, SourcePos offset, SourceErrors *errs) {
     lexer l = {
         .arena = a,
         .in = in,
-        .built = {},
         .offset = offset,
         .errs = errs,
     };
+    defer { free(l.out.a); }
 
     spin(&l, (next){stateMain});
-    Lexems out = ARENA_COPY_SLICE(a, Lexems, l.out);
-    free(l.out.a);
-    return out;
+    return ARENA_COPY_SLICE(a, Lexems, l.out);
 }
 
 static rune cur(lexer *l) {
@@ -219,7 +203,6 @@ static next stateMain(lexer *l) {
         addSpace(l);
         return (next){stateMain};
     case '#':
-        add(l);
         return (next){stateComment};
     case '+': case '-': case '*': case '/': case '?': case '%': 
     case '!': case '=': case '>': case '<': case '^': case '&':
@@ -266,6 +249,10 @@ static next stateMain(lexer *l) {
 
 static next stateComment(lexer *l) {
     rune c = cur(l);
+    while (c != EOF && c == '#') {
+        addSpace(l);
+        c = cur(l);
+    }
     while (c != EOF && c != '\n') {
         add(l);
         c = cur(l);
@@ -293,7 +280,7 @@ static bool isLetter(rune c) {
         return true;
 
     default:
-        return RuneNotSeparator(c);
+        return RuneIsLetter(c);
     }
 }
 
@@ -414,7 +401,7 @@ static next stateDoubleQuote(lexer *l) {
             emitLoaded(l, LQuote);
             add(l);
             emit(l, LSymbol);
-            while (iswalnum(cur(l))) {
+            while (isLetter(cur(l))) {
                 add(l);
             }
             emit(l, LWord);
@@ -496,8 +483,6 @@ static next stateAngleQuote(lexer *l) {
             return (next){stateMain};
         }
     }
-    Panicf("not reachable");
 
-    
-    return (next){stateMain};
+    Panicf("not reachable");
 }

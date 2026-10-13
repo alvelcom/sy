@@ -75,6 +75,14 @@ DEFINE_SLICE(NodeSelector, NodeSelectors);
 TYPE_INFO_PROTO(Node);
 TYPE_INFO_PROTO(Nodes);
 
+typedef struct CommentGroup {
+    SourceRange range;
+    Strs text;
+} CommentGroup;
+TYPE_INFO_PROTO(CommentGroup);
+DEFINE_SLICE(CommentGroup, CommentGroups);
+TYPE_INFO_PROTO(CommentGroups);
+
 // NodeBase contains common fields for all nodes
 typedef struct NodeBase {
     SourceRange range;
@@ -310,14 +318,15 @@ typedef struct NodeArrow {
     NodeExpr expr;
 } NodeArrow;
 
-// `--name=$var`
-// `--name|--altname=$var`
+// `--name $var`
+// `--name|--altname $var`
 typedef struct NodeOpt {
     NodeBase base;
 
     Strs keys;
-    Lexem equal;
     NodeExpr var;
+
+    CommentGroup *doc;
 } NodeOpt;
 DEFINE_SLICE(NodeOpt *, NodeOpts);
 #define NodeOptToNode(o) ((Node){ .type = NOpt, .opt = o })
@@ -350,11 +359,14 @@ DEFINE_SLICE(NodeArgGroup *,  NodeArgGroups);
 typedef struct NodeFunc {
     NodeBase base;
 
+    CommentGroup *doc;
+
     SourceRange header;
     Strs names;
 
     NodeOpts      opts;
     NodeArgGroups groups;
+
 
     NodeCmd body;
 } NodeFunc;

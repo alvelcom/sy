@@ -498,8 +498,6 @@ IMPLEMENT(Formatter, Node)
     .Format = nodeFormat,
 END_IMPLEMENT
 
-TYPE_INFO_SLICE(Node, Nodes);
-
 bool rangePrinter(Node n, void *arg, Nodes stack) {
     Writer *w = arg;
     FPrintf(
