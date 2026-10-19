@@ -129,8 +129,10 @@ static Str chopStrFromSourceRange(parser *p, SourceRange range) {
 }
 
 static Lexem cur(parser *p) {
-    assert(!eof(p));
-    return p->lexems.a[p->pos];
+    if (p->pos >= p->lexems.len) {
+        return (Lexem){};
+    }
+    return IDX(p->lexems, p->pos);
 }
 
 static Str curText(parser *p) {
@@ -1944,10 +1946,12 @@ static NodeOpt *opt(parser *p) {
         u32 begin = cur(p).begin;
         Lexem first = expectSymbol(p, S("-"));
         if (!first.type) {
-            NOT_IMPLEMENTED();
+            errorf(p, "option should start with -");
+            break;
         }
         if (curSpaced(p)) {
-            NOT_IMPLEMENTED();
+            errorf(p, "there can be no space between - and option name");
+            break;
         }
         Lexem second = expectSymbol(p, S("-"));
         u32 end = cur(p).end;
@@ -1957,7 +1961,7 @@ static NodeOpt *opt(parser *p) {
                 if (cur(p).type == LWord) {
                     // nop
                 } else if (cur(p).type != LSymbol) {
-                    NOT_IMPLEMENTED();
+                    errorf(p, "bad symbol in option name");
                 } else if (lexemText(p, S("-"))) {
                     // nop
                 } else {
@@ -1968,11 +1972,10 @@ static NodeOpt *opt(parser *p) {
                 continue;
             }
         } else {
-            if (cur(p).type != LWord) {
-                NOT_IMPLEMENTED();
-            }
-            if (curText(p).len > 1) {
-                NOT_IMPLEMENTED();
+            if (cur(p).type != LWord || curText(p).len != 1) {
+                errorf(p, "small option name must be a latin letter");
+            } else if (isdigit(IDX(curText(p), 0))) {
+                errorf(p, "option name can't be a digit");
             }
             next(p);
         }
@@ -2126,7 +2129,7 @@ static NodeStmt import(parser *p) {
         out->name = curText(p);
         next(p);
     } else {
-        NOT_IMPLEMENTED();
+        errorf(p, "import needs an unquoted name");
     }
     out->base = base(p, begin);
     return NodeImportToStmt(out);
