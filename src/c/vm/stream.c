@@ -9,6 +9,7 @@
 #include "core/freer.h"
 #include "core/reflection.h"
 
+#include "richtext/doc.h"
 #include "vm/alloc.h"
 #include "vm/stream.h"
 
@@ -191,6 +192,40 @@ Error SinkPutBatch(Sink *sink, CONSUME Value batch) {
         return NoError;
     }
 }
+
+Error SinkPutDoc(Sink *sink, Doc doc) {
+    if (sink->imp.tab == &EmptySinkImp) {
+        return NoError;
+    }
+
+    DirectWriter *dw = CAST(sink->imp, DirectWriterSinkImp);
+    if (!dw) {
+        Writer w = MkIface(SinkWriter, sink);
+        RichBlock block = NewRichBlock(w);
+        return JOIN_ERRORS(
+            ICALL(doc, Dump, block),
+            EndRichBlock(w, block)
+        );
+    } 
+    struct BufferedWriter bw = { sink->pending, *dw };
+    Writer w = MkIface(BufferedWriter, &bw);
+    defer {
+        BufferedWriterFlusher.Free(&bw);
+        sink->pending = bw.buf; 
+    }
+
+    if (sink->dirty) {
+        TRY(FPutLit("\n", w));
+        sink->dirty = false;
+    }
+
+    RichBlock block = NewRichBlock(w);
+    return JOIN_ERRORS(
+        ICALL(doc, Dump, block),
+        EndRichBlock(w, block)
+    );
+}
+
 
 bool SinkCanPutReader(Sink *sink) {
     return sink->imp.tab->PutReader != NULL;

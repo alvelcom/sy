@@ -25,3 +25,11 @@ static Error multiDump(void *self, RichBlock b) {
 IMPLEMENT_CUSTOM(Doc, MultiDoc, Docs)
     .Dump = multiDump,
 END_IMPLEMENT
+
+Error DumpInRichBlock(RichBlock b, Style s, Doc doc) {
+    RichBlock sub = ICALL(b, Block, s);
+    return JOIN_ERRORS(
+        ICALL(doc, Dump, sub),
+        ICALL(b, EndBlock, sub)
+    );
+}

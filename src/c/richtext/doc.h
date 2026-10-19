@@ -15,3 +15,5 @@ DEFINE_SLICE(Doc, Docs);
 
 IMPLEMENT_PROTO(Doc, StrDoc, Str);
 IMPLEMENT_PROTO(Doc, MultiDoc, Docs);
+
+Error DumpInRichBlock(RichBlock b, Style s, Doc doc);

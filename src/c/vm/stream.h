@@ -38,14 +38,12 @@ void  SinkDiscard  (Sink *sink); // discard all pending stuff
 Error SinkPut      (Sink *sink, CONSUME Value v);
 Error SinkPutBatch (Sink *sink, CONSUME Value batch);
 Error SinkPutReader(Sink *sink, CONSUME Reader r, Freer f);
+Error SinkPutDoc   (Sink *sink, Doc doc);
 bool  SinkCanPutReader(Sink *sink);
 void  SinkClose    (Sink *sink);
 
 void  SinkSaveState   (Sink *sink, Sink *ZEROED  storage); // Reset sink to an empty state
 void  SinkRestoreState(Sink *sink, Sink *CONSUME storage);
-
-RichBlock SinkNewRichBlock(Sink *sink);
-void      SinkEndRichBlock(Sink *sink, RichBlock block);
 
 IMPLEMENT_PROTO(Writer, SinkWriter, Sink);
 
