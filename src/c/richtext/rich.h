@@ -71,6 +71,7 @@ typedef struct {
     Tri wrap      : 2; // default is true
     Tri sticky    : 2;
 } TextStyle;
+TYPE_INFO_PROTO(TextStyle);
 
 static always_inline TextStyle TextStyleJoin(TextStyle a, TextStyle b) {
     return (TextStyle){
@@ -136,6 +137,8 @@ END_INTERFACE
 #define STR_STYLE  ((TextStyle){ .color = BLUE, .wrap = False })
 #define FMT_STYLE  ((TextStyle){ .sticky = True })
 #define INTERNAL_STYLE ((TextStyle){ .color = RED, .wrap = False })
+
+IMPLEMENT_PROTO(Style, IndentStyle, i32);
 
 typedef struct {
     struct {

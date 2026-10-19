@@ -3,12 +3,19 @@
 
 #include "core/ansiterm.h"
 #include "core/defer.h"
+#include "core/reflection.h"
 
 #include "richtext/rich.h"
 #include "richtext/term_text.h"
 
 IMPLEMENT(Style, Collapsable)
 END_IMPLEMENT
+
+IMPLEMENT_CUSTOM(Style, IndentStyle, i32)
+    .selfTI = &i32TI,
+END_IMPLEMENT
+
+TYPE_INFO(TextStyle);
 
 const Collapsable MapCollapsable = {
     .one   = { S("{ "),   S(" }"),   S(", ") },
@@ -87,3 +94,4 @@ Error EndRichBlock(Writer w, RichBlock rich) {
     free(block);
     return NoError;
 }
+

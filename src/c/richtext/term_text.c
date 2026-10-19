@@ -145,6 +145,9 @@ static RichBlock blockBlock(void *self, const Style style) {
     TermBlockRenderer *block = NEW(*block);
 
     i32 shift = 2;
+    if (CAST(style, IndentStyle)) {
+        shift = *CAST(style, IndentStyle);
+    }
     *block = (TermBlockRenderer){
         .line = r->line,
         .wrapper = r->wrapper,
@@ -152,6 +155,9 @@ static RichBlock blockBlock(void *self, const Style style) {
         .newline = r->newline,
     };
     block->wrapper.maxWidth = MAX(0, r->wrapper.maxWidth - shift);
+    if (r->newline) {
+        block->wrapper.left = block->wrapper.maxWidth;
+    }
 
     return MkIface(TermBlockRichBlock, block);
 }
