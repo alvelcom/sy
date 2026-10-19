@@ -264,7 +264,7 @@ END_IMPLEMENT
 
 OptMapper JobsRunOpts = {
     .name = S("jobs run"),
-    .description = S("run provided commands in parallel"),
+    .summary = S("run provided commands in parallel"),
     .frame = { 0, 0 },
     .cmd = { &jobsRunCmd },
 };

@@ -570,8 +570,8 @@ static void scopeMatchPrefix(Arena *a, Str prefix, CmdRouter *router, Completion
         CmdName *sub = &IDX(router->cmds, i);
         if (StrHasPrefix(sub->name, prefix)) {
             Str description = {};
-            if (sub->cmd.tab->Description) {
-                description = ICALL(sub->cmd, Description);
+            if (sub->cmd.tab->Summary) {
+                description = ICALL(sub->cmd, Summary);
             }
             APPEND_ARENA(a, *out, ((Completion){
                 .text = router->cmds.a[i].name,

@@ -16,11 +16,11 @@
 
 #include "core/defer.h"
 #include "core/fmt.h"
-#include "core/reflection.h"
 #include "core/hash.h"
+#include "core/reflection.h"
 
 #include "ast/printer.h"
-
+#include "asteval/doc.h"
 #include "asteval/pass.h"
 
 static const Strs mods = CONST_SLICE(Strs,
@@ -31,7 +31,6 @@ struct pass {
     Arena *arena;
     VM    *vm;
     Scope *scope;
-    Str    path;
 
     SourceErrors *errs;
 
@@ -285,6 +284,10 @@ static Error cmdRouterAdd(Arena *a, Scope *s, CmdRouter *router, FuncDef *sf) {
         Str  cur  = IDX(sf->names, i);
         u32  hash = HashStr(cur);
         bool last = i == sf->names.len - 1;
+        Str helpName = cur;
+        if (i == 0 && StrEqual(cur, S("main")) && s->scriptName.len > 0) {
+            helpName = s->scriptName;
+        }
 
         next = NULL;
 
@@ -300,7 +303,7 @@ static Error cmdRouterAdd(Arena *a, Scope *s, CmdRouter *router, FuncDef *sf) {
             }
 
             ARENA_NEW(a, CmdRouter, tmp) {
-                .name = cur,
+                .name = helpName,
                 .parent = s,
                 .default_ = entry->cmd,
             };
@@ -327,7 +330,7 @@ static Error cmdRouterAdd(Arena *a, Scope *s, CmdRouter *router, FuncDef *sf) {
 
         if (!next) {
             ARENA_NEW(a, CmdRouter, tmp) {
-                .name = cur,
+                .name = helpName,
                 .parent = s,
             };
             next = tmp;
@@ -1128,12 +1131,45 @@ void pass1ScopeB(struct pass *ctx, Scope *s) {
             .longOpts = longOpts,
             .groups = args,
         };
+        ARENA_NEW(ctx->arena, FuncHelp, funcHelp) {
+            .name = sf->fullName,
+            .func = sf->func,
+        };
+
+        bool isMain = StrEqual(sf->fullName, S("main"))
+            || StrHasPrefix(sf->fullName, S("main "));
+        if (isMain && s->scriptName.len > 0)
+        {
+            Str name = APrintf(
+                ctx->arena,
+                "%s%s",
+                s->scriptName,
+                SHIFT(sf->fullName, S("main").len)
+            );
+            opt->name = name;
+            funcHelp->name = name;
+        }
+        if (f->doc && f->doc->text.len > 0) {
+            opt->summary = IDX(f->doc->text, 0);
+            if (f->doc->text.len > 1) {
+                opt->description = MkIface(FuncDescriptionDoc, funcHelp);
+            }
+        }
+        opt->synopsis = MkIface(FuncSynopsisDoc, funcHelp);
+        if (shortOpts.len + longOpts.len > 0) {
+            opt->options = MkIface(FuncOptionsDoc, funcHelp);
+        }
         sf->om = opt;
 
         if (ctx->scope->type == STGlobal) {
             sf->cmd = MkIface(OptMapperCmd, opt);
 
             Error err = cmdRouterAdd(ctx->arena, ctx->scope, &ctx->scope->router, sf);
+            if (err.tab) {
+                errorf(ctx, fnRange(sf), "%w", err);
+                FREE(err);
+            }
+            err = cmdRouterAdd(ctx->arena, ctx->scope, &ctx->scope->export, sf);
             if (err.tab) {
                 errorf(ctx, fnRange(sf), "%w", err);
                 FREE(err);

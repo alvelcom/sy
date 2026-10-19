@@ -15,11 +15,11 @@ END_TYPE_INFO_FIELDS
 TYPE_INFO_SLICE(CmdName, CmdNames);
 
 TYPE_INFO_FIELDS(CmdRouter)
-    TIFIELD(CmdRouter, name,       &StrTI),
-    TIFIELD(CmdRouter, description,&StrTI),
-    TIFIELD(CmdRouter, cmds,       &CmdNamesTI),
-    TIFIELD(CmdRouter, hashes,     &u32sTI),
-    TIFIELD(CmdRouter, default_,   &CmdTI),
+    TIFIELD(CmdRouter, name,     &StrTI),
+    TIFIELD(CmdRouter, summary,  &StrTI),
+    TIFIELD(CmdRouter, cmds,     &CmdNamesTI),
+    TIFIELD(CmdRouter, hashes,   &u32sTI),
+    TIFIELD(CmdRouter, default_, &CmdTI),
 END_TYPE_INFO_FIELDS
 
 TYPE_INFO_FIELDS(ArgDst)

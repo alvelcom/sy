@@ -18,9 +18,10 @@
 
 #include "ast/printer.h"
 #include "asteval/eval.h"
-#include "vm/vtype_ops.h"
-#include "vm/type_error.h"
+#include "richtext/doc.h"
 #include "vm/type_accessors_proto.h"
+#include "vm/type_error.h"
+#include "vm/vtype_ops.h"
 
 typedef struct {
     ValueType left, right;
@@ -1838,17 +1839,11 @@ static Error helpModCmd(void *self, VM *vm) {
     defer { VMArgsRestore(vm); }
 
     HelpMod *mod = self;
-    if (!mod->cmd.tab->Help) {
+    if (!mod->cmd.tab->Doc) {
         return Errorf("help", "command doesn't have help");
     }
 
-    Writer w = MkIface(SinkWriter, &vm->out);
-    RichBlock b = NewRichBlock(w);
-
-    return JOIN_ERRORS(
-        ICALL(mod->cmd, Help, b),
-        EndRichBlock(w, b)
-    );
+    return SinkPutDoc(&vm->out, (Doc){ mod->cmd.tab->Doc, mod->cmd.self });
 }
 
 static Error ignoreModCmd(void *self, VM *vm) {

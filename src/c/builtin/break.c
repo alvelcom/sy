@@ -31,7 +31,7 @@ END_IMPLEMENT
 
 OptMapper BreakOpts = {
     .name = S("break"),
-    .description = S("break a loop"),
+    .summary = S("break a loop"),
     .frame = { 1, 0 },
     .cmd = { &breakCmd },
     .groups = CONST_SLICE(ArgGroups, {

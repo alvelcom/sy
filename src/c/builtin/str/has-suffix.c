@@ -23,7 +23,7 @@ END_IMPLEMENT
 
 OptMapper StrHasSuffixOpts = {
     .name = S("str has-suffix"),
-    .description = S("whether string ends with the suffix"),
+    .summary = S("whether string ends with the suffix"),
     .frame = { 2, 0 },
     .cmd = { &strHasSuffixCmd },
     .groups = CONST_SLICE(ArgGroups, {

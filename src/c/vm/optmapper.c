@@ -7,6 +7,9 @@
 
 #define ERRORF(msg, ...) MkVMErrorf(vm, "%s: " msg, commandName, ##__VA_ARGS__)
 
+static const Str _showHelp = S("show help");
+#define ErrShowHelp MkStaticError(_showHelp)
+
 static Error set(VM *vm, Str commandName, ArgDst *dst, CONSUME Value v) {
     if (dst->fmtCmd.tab) {
         VMArgsSave(vm, 1);
@@ -116,6 +119,9 @@ static Error handleGroup(
             OptKV *kv = findOptArg(om, name);
             if (!kv) {
                 VRelease(split._2);
+                if (StrEqual(name, S("--help")) || StrEqual(name, S("-h"))) {
+                    return ErrShowHelp;
+                }
                 return ERRORF("option %+s is not found", name);
             }
             if (VZero(split._2)) {
@@ -193,10 +199,21 @@ Error OptMapperProcess(OptMapper *om, VM *vm, ExValues args) {
         ArgGroup *ag = om->groups.len == 0 ? NULL : &om->groups.a[0];
         Error err = handleGroup(vm, om->name, om, ag, last, args, &pos);
         if (err.tab) {
+            if (ErrEq(err, ErrShowHelp)) {
+                TRY(SinkPutDoc(&vm->out, MkIface(OptMapperDoc, om)));
+            }
             return err;
         }
 
         i = 1;
+    } else if (ExIterIsValid(args, pos)) {
+        Value v = ExIterBorrow(args, pos);
+        if (VIsStr(v) && (
+            VStrEqual(v, MkIStrLit("--help")) || VStrEqual(v, MkIStrLit("-h"))
+        )) {
+            TRY(SinkPutDoc(&vm->out, MkIface(OptMapperDoc, om)));
+            return ErrShowHelp;
+        }
     }
 
     for (; i < om->groups.len; i++) {
@@ -238,7 +255,7 @@ static Error optMapperRun(void *self, VM *vm) {
         if (om->frame.stackSize >= 0) {
             VMLeave(vm);
         }
-        return err;
+        return ErrSkip(err, ErrShowHelp);
     }
 
     RETURN_TAILCALL(om->cmd, Run, vm);
@@ -255,7 +272,7 @@ static Error optMapperRunStack(void *self, VM *vm, i32 inLen) {
     if (err.tab) {
         VMArgsRestore(vm);
         VMLeave(vm);
-        return err;
+        return ErrSkip(err, ErrShowHelp);
     }
 
     vm->argstack.len = inLen;
@@ -270,54 +287,78 @@ static Error optMapperClosure(void *self, VM *vm) {
 
     if (err.tab) {
         VMLeave(vm);
-        return err;
+        return ErrSkip(err, ErrShowHelp);
     }
 
     RETURN_TAILCALL(om->cmd, Run, vm);
 }
 
-static Str description(void *self) {
+static Str summary(void *self) {
     OptMapper *om = self;
-    return om->description;
+    return om->summary;
+}
+
+static Error funcName(void *self, RichBlock b) {
+    OptMapper *om = self;
+    if (om->summary.len == 0) {
+        return RichPrintln(b, om->name);
+    }
+    return RichPrintln(b, om->name, S(" — "), om->summary);
 }
 
 static Error help(void *self, RichBlock b) {
     OptMapper *om = self;
-    if (om->description.len > 0) {
-        TRY(RichPrintln(b, BOLD, om->name, S(" — "), om->description));
-    } else {
-        TRY(RichPrintln(b, BOLD, om->name));
+
+    i32 indent = 4;
+    Style indented = MkIface(IndentStyle, &indent);
+
+    TRY(RichPrintln(b, BOLD, S("NAME")));
+    TRY(DumpInRichBlock(b, indented, MkFunc(Doc, funcName, om)));
+
+    if (om->synopsis.tab) {
+        TRY(RichPrintln(b, BOLD, S("\nSYNOPSIS")));
+        TRY(DumpInRichBlock(b, indented, om->synopsis));
     }
-    if (om->prologue.tab) {
-        TRY(ICALL(om->prologue, Dump, b));
+    if (om->description.tab) {
+        TRY(RichPrintln(b, BOLD, S("\nDESCRIPTION")));
+        TRY(DumpInRichBlock(b, indented, om->description));
     }
-    if (om->epilogue.tab) {
-        TRY(ICALL(om->epilogue, Dump, b));
+    if (om->options.tab) {
+        TRY(RichPrintln(b, BOLD, S("\nOPTIONS")));
+        TRY(DumpInRichBlock(b, indented, om->options));
     }
     return NoError;
 }
 
+IMPLEMENT(Doc, OptMapper)
+    .Dump = help
+END_IMPLEMENT
+
 IMPLEMENT_CUSTOM(Cmd, OptMapperCmd, OptMapper)
-    .Run         = optMapperRun,
-    .Description = description,   
-    .Help        = help,   
+    .Doc = &OptMapperDoc,
+
+    .Run     = optMapperRun,
+    .Summary = summary,   
 END_IMPLEMENT
 
 IMPLEMENT_CUSTOM(Cmd, OptMapperCmd_Stack, OptMapper)
-    .Run         = optMapperRun,
-    .Description = description,   
-    .Help        = help,   
+    .Doc = &OptMapperDoc,
+
+    .Run     = optMapperRun,
+    .Summary = summary,   
 END_IMPLEMENT
 
 IMPLEMENT_CUSTOM(Cmd, OptMapperCmd_Both, OptMapper)
-    .Run         = optMapperRun,
-    .RunStack    = optMapperRunStack,
-    .Description = description,   
-    .Help        = help,   
+    .Doc = &OptMapperDoc,
+
+    .Run      = optMapperRun,
+    .RunStack = optMapperRunStack,
+    .Summary  = summary,   
 END_IMPLEMENT
 
 IMPLEMENT_CUSTOM(Cmd, OptMapperClosureCmd, OptMapper)
-    .Run          = optMapperClosure,
-    .Description = description,   
-    .Help        = help,   
+    .Doc = &OptMapperDoc,
+
+    .Run     = optMapperClosure,
+    .Summary = summary,   
 END_IMPLEMENT

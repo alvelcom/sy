@@ -23,7 +23,7 @@ END_IMPLEMENT
 
 OptMapper SinceOpts = {
     .name = S("since"),
-    .description = S("time elapsed since arg"),
+    .summary = S("time elapsed since arg"),
     .frame = { 1, 0 },
     .cmd = { &sinceCmd },
     .groups = CONST_SLICE(ArgGroups, {

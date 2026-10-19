@@ -12,3 +12,5 @@ ZStr BinaryFolder(Arena *a);
 // is NULL-terminated, hence can be directly used in system calls. PathJoin is
 // a pure function and it doesn't know about symbolic links.
 ZStr PathJoin(Arena *a, Str abs, Str rel);
+
+Str PathBasename(Str path, Str suffix);

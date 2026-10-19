@@ -148,6 +148,11 @@ static Error routerRun(void *self, VM *vm) {
         }
     }
 
+    if (StrEqual(first, S("--help")) || StrEqual(first, S("-h"))) {
+        defer { VMArgsRestore(vm); }
+        return SinkPutDoc(&vm->out, (Doc){ &CmdRouterDoc, self });
+    }
+
     if (!cm->default_.tab) {
         defer { VMArgsRestore(vm); }
         return Errorf("cmd", "%s: no such subcommand %+q", cm->name, first);
@@ -156,45 +161,127 @@ static Error routerRun(void *self, VM *vm) {
     RETURN_TAILCALL(cm->default_, Run, vm);
 }
 
-static Str routerDescription(void *self) {
+static Str routerSummary(void *self) {
     CmdRouter *router = self;
-    return router->description;
+    return router->summary;
 }
 
-static Error routerHelp(void *self, RichBlock b) {
+static Error routerHelpName(void *self, RichBlock b) {
     CmdRouter *router = self;
-
-    if (router->description.len > 0) {
-        TRY(RichPrintln(b, BOLD, router->name, S(" — "), router->description));
+    if (router->summary.len > 0) {
+        return RichPrintln(b, router->name, S(" — "), router->summary);
     } else {
-        TRY(RichPrintln(b, BOLD, router->name));
+        return RichPrintln(b, router->name);
     }
-    if (router->prologue.tab) {
-        TRY(ICALL(router->prologue, Dump, b));
+}
+
+static Error routerHelpSynopsis(void *self, RichBlock b) {
+    CmdRouter *router = self;
+    TRY(RichPrintln(b, BOLD, router->name, S(" <subcommand> ...")));
+
+    OptMapper *om = CmdCastToOptMapper(router->default_);
+    if (om != NULL && om->synopsis.tab) {
+        TRY(RichPrintln(b, S("\nor fallback to\n")));
+        TRY(ICALL(om->synopsis, Dump, b));        
     }
-    TRY(RichPrintln(b, S("The commands are:")));
+    return NoError;
+}
+
+static Error routerHelpSubcommands(void *self, RichBlock b) {
+    CmdRouter *router = self;
+    i32 maxLen = 0;
+    for (i32 i = 0; i < router->cmds.len; i++) {
+        CmdName *sub = &IDX(router->cmds, i);
+        if (sub->skip) {
+            continue;
+        }
+        maxLen = MAX((isize)maxLen, sub->name.len);
+    }
+
+    Str fallback = S("<fallback>");
+    OptMapper *om = CmdCastToOptMapper(router->default_);
+    if (om != NULL) {
+        maxLen = MAX((isize)maxLen, fallback.len);
+    }
+
+    i32 indent = 4;
+
     for (i32 i = 0; i < router->cmds.len; i++) {
         CmdName *sub = &IDX(router->cmds, i);
         if (sub->skip) {
             continue;
         }
 
-        Str description = {};
-        if (sub->cmd.tab->Description) {
-            description = ICALL(sub->cmd, Description);
+        TRY(RichPrint(
+            b,
+            BOLD, sub->name,
+            F(.width=maxLen - sub->name.len + 1), EmptyStr
+        ));
+        if (sub->cmd.tab->Summary) {
+            Str summary = ICALL(sub->cmd, Summary);
+            TRY(DumpInRichBlock(
+                b, MkIface(IndentStyle, &indent),
+                MkIface(StrDoc, &summary)
+            ));
         }
-        TRY(RichPrintln(b, S("    "), sub->name, S("\t"), description));
+        TRY(RichPrint(b, S("\n")));
     }
-    if (router->epilogue.tab) {
-        TRY(ICALL(router->epilogue, Dump, b));
+    if (om != NULL) {
+        TRY(RichPrint(
+            b,
+            ITALIC, fallback,
+            F(.width=maxLen - fallback.len + 1), EmptyStr
+        ));
+        if (om->summary.len > 0) {
+            TRY(DumpInRichBlock(
+                b, MkIface(IndentStyle, &indent),
+                MkIface(StrDoc, &om->summary)
+            ));
+        }
+        TRY(RichPrint(b, S("\n")));
     }
     return NoError;
 }
 
+static Error routerHelp(void *self, RichBlock b) {
+    CmdRouter *router = self;
+
+    i32 indent = 4;
+    Style indented = MkIface(IndentStyle, &indent);
+
+    TRY(RichPrintln(b, BOLD, S("NAME")));
+    TRY(DumpInRichBlock(b, indented, MkFunc(Doc, routerHelpName, router)));
+
+    TRY(RichPrintln(b, BOLD, S("\nSYNOPSIS")));
+    TRY(DumpInRichBlock(b, indented, MkFunc(Doc, routerHelpSynopsis, router)));
+
+    if (router->prologue.tab) {
+        TRY(RichPrintln(b, BOLD, S("\nDESCRIPTION")));
+        TRY(DumpInRichBlock(b, indented, router->prologue));
+    }
+
+    TRY(RichPrintln(b, BOLD, S("\nSUBCOMMANDS")));
+    TRY(DumpInRichBlock(b, indented, MkFunc(Doc, routerHelpSubcommands, router)));
+
+    OptMapper *om = CmdCastToOptMapper(router->default_);
+    if (om != NULL && om->options.tab) {
+        TRY(RichPrintln(b, BOLD, S("\nFALLBACK OPTIONS")));
+        TRY(DumpInRichBlock(b, indented, om->options));
+    }
+    if (router->epilogue.tab) {
+        TRY(RichPrintln(b, BOLD, S("\nEPILOGUE")));
+        TRY(DumpInRichBlock(b, indented, router->epilogue));
+    }
+    return NoError;
+}
+
+IMPLEMENT(Doc, CmdRouter)
+    .Dump = routerHelp,
+END_IMPLEMENT
 IMPLEMENT(Cmd, CmdRouter)
+    .Doc = &CmdRouterDoc,
     .Run = routerRun,
-    .Description = routerDescription,
-    .Help = routerHelp,
+    .Summary = routerSummary,
 END_IMPLEMENT
 
 /*

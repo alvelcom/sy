@@ -9,7 +9,8 @@
 #include "core/buffered_io.h"
 #include "core/bytes.h"
 #include "core/defer.h"
-#include "core/hash.h"
+#include "core/fs.h"
+#include "core/reflection.h"
 
 #include "ast/printer.h"
 #include "asteval/eval.h"
@@ -18,6 +19,9 @@
 #include "vm/type_error.h"
 
 #include "cmd/sy/engine.h"
+
+TYPE_INFO(Runtime);
+
 
 static SourceRange reserveSourceRange(SourcePos *lastPos, isize srcLen) {
     i32 len = I32(srcLen + 1);
@@ -29,6 +33,11 @@ static SourceRange reserveSourceRange(SourcePos *lastPos, isize srcLen) {
 }
 
 typedef T2(SourceFilePtr, Error) T2FileError;
+
+T2(SourceFilePtr, Error) Load(
+    Loader *l, Str name, Str scriptName, SourceErrors *errs
+);
+
 static T2FileError ReadSourceFile(Str name, SourcePos *lastPos) {
     Arena *a = NewArena();
     ZStr path = StrCopyNull(a, name);
@@ -110,11 +119,15 @@ static bool SFParse(Frame *global, SourceFile *sf, SourceErrors *errs) {
     */
 
     if (!sf->scope) {
+        Str importName = PathBasename(sf->name, S(".sy"));
         ARENA_NEW(sf->arena, Scope, s) {
             .type = STGlobal,
             .name = sf->name,
+            .scriptName = sf->scriptName,
             .frame = global,
             .router.default_ = MkIface(CmdRouterCmd, &Builtins),
+            .export.name = importName,
+            .export.summary = APrintf(sf->arena, "import %s", importName),
         };
         sf->scope = s;
     }
@@ -169,15 +182,16 @@ static T2(SourceFilePtr, Error) load(
         Str import = sf->imports.a[i];
         Str file = APrintf(sf->arena, "%s.sy", import);
 
-        T2FileError dep = Load(l, file, errs);
+        T2FileError dep = Load(l, file, EmptyStr, errs);
         if (dep._2.tab || dep._1->state != SFReady) {
             sf->state = SFError;
+            APPEND(l->ready, sf);
             return (T2FileError){ sf, dep._2 };
         }
 
         CmdRouterAdd(
             sf->arena, &sf->scope->router, import, 
-            MkIface(CmdRouterCmd, &dep._1->scope->router)
+            MkIface(CmdRouterCmd, &dep._1->scope->export)
         );
     }
 
@@ -197,7 +211,9 @@ static T2(SourceFilePtr, Error) load(
     return (T2FileError){ sf };
 }
 
-T2(SourceFilePtr, Error) Load(Loader *l, Str name, SourceErrors *errs) {
+T2(SourceFilePtr, Error) Load(
+    Loader *l, Str name, Str scriptName, SourceErrors *errs
+) {
     for (i32 i = 0; i < l->files.len; i++) {
         SourceFile *sf = l->files.a[i];
         if (StrEqual(name, sf->name)) {
@@ -221,6 +237,7 @@ T2(SourceFilePtr, Error) Load(Loader *l, Str name, SourceErrors *errs) {
         return ret;
     }
     SourceFile *sf = ret._1;
+    sf->scriptName = StrCopy(sf->arena, scriptName);
     if (ret._1) {
         APPEND(l->files, sf);
     }
@@ -461,7 +478,7 @@ Error RuntimeRunCmd(Runtime *r, Cmd cmd, Strs args) {
 T2(Cmd, Error) RuntimeLoadScript(Runtime *r, Str file, SourceErrors *errs) {
     assert(errs->len == 0);
 
-    T2FileError ret = Load(&r->loader, file, errs);
+    T2FileError ret = Load(&r->loader, file, file, errs);
     SourceFile *sf = ret._1;
     Error err = ret._2;
     if (err.tab || errs->len > 0) {
@@ -469,29 +486,10 @@ T2(Cmd, Error) RuntimeLoadScript(Runtime *r, Str file, SourceErrors *errs) {
     }
 
     Str name = S("main");
-    CmdName *fnMain = CmdRouterFind(&sf->scope->router, name);
+    CmdName *fnMain = CmdRouterFind(&sf->scope->export, name);
     if (!fnMain) {
         return (T2(Cmd, Error)){};
     }
     return (T2(Cmd, Error)){ fnMain->cmd };
-}
-
-Error RuntimeRunScript(Runtime *r, Str script, Strs args, SourceErrors *errs) {
-    assert(errs->len == 0);
-
-    T2FileError ret = Load(&r->loader, script, errs);
-    SourceFile *sf = ret._1;
-    Error err = ret._2;
-    if (err.tab || errs->len > 0) {
-        return ret._2;
-    }
-
-    Str name = S("main");
-    CmdName *fnMain = CmdRouterFind(&sf->scope->router, name);
-    if (!fnMain) {
-        return NoError;
-    }
-
-    return RuntimeRunCmd(r, fnMain->cmd, args);
 }
 

@@ -40,7 +40,7 @@ END_IMPLEMENT
 
 OptMapper ConcatOpts = {
     .name = S("concat"),
-    .description = S("join "),
+    .summary = S("join strings, optionally with delimiter"),
     .frame = { 1, 0 },
     .cmd = { &concatCmd },
     .groups = CONST_SLICE(ArgGroups, {

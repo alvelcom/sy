@@ -4,7 +4,6 @@
 #include "core/freer.h"
 
 #include <stdalign.h>
-#include <stdarg.h>
 #include <stdlib.h>
 
 #include "core/reflection.h"

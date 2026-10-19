@@ -42,7 +42,7 @@ END_IMPLEMENT
 
 OptMapper StrReplaceOpts = {
     .name = S("str replace"),
-    .description = S("replace substring with a new one"),
+    .summary = S("replace substring with a new one"),
     .frame = { 3, 0 },
     .cmd = { &strReplaceCmd },
     .groups = CONST_SLICE(ArgGroups, {

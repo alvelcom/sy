@@ -85,7 +85,7 @@ END_IMPLEMENT
 
 OptMapper RangeOpts = {
     .name = S("range"),
-    .description = S("go through all numbers in a range"),
+    .summary = S("go through all numbers in a range"),
     .frame = { 3, 0 },
     .cmd = { &rangeCmd },
     .groups = CONST_SLICE(ArgGroups, {

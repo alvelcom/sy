@@ -67,3 +67,17 @@ ZStr PathJoin(Arena *a, Str abs, Str rel) {
 
     return out;
 }
+
+Str PathBasename(Str path, Str suffix) {
+    if (path.len == 0) {
+        return path;
+    }
+    isize slash = StrLastIndexByte(path, '/');
+    if (slash >= 0) {
+        path = SHIFT(path, slash + 1);
+    }
+    if (StrHasSuffix(path, suffix)) {
+        path = SUBSLICE(path, 0, path.len - suffix.len);
+    }
+    return path;
+}

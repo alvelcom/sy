@@ -23,7 +23,7 @@ END_IMPLEMENT
 
 OptMapper StrHasPrefixOpts = {
     .name = S("str has-prefix"),
-    .description = S("whether string begins with the prefix"),
+    .summary = S("whether string begins with the prefix"),
     .frame = { 2, 0 },
     .cmd = { &strHasPrefixCmd },
     .groups = CONST_SLICE(ArgGroups, {

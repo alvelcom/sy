@@ -27,8 +27,8 @@ INTERFACE_METHODS(Cmd)
     // When both Run and RunStack are implemented, the runtime will pick
     // whatever it thinks the better in a given situation.
 
-    Str   (*Description)(void *self); // short description
-    Error (*Help)(void *self, RichBlock b); // long[er] help
+    const DocTab *Doc;          // (optional) print help
+    Str (*Summary)(void *self); // (optional)
 END_INTERFACE
 TYPE_INFO_PROTO(Cmd);
 DEFINE_TUPLE2(Cmd, Error);
@@ -59,7 +59,7 @@ typedef struct {
 DEFINE_SLICE(CmdName, CmdNames);
 
 typedef struct CmdRouter {
-    Str name, description;
+    Str name, summary;
     Doc prologue, epilogue;
 
     void *parent; // must be unique for each scope/parent, NULL for static.
@@ -69,6 +69,7 @@ typedef struct CmdRouter {
     Cmd      default_;
 } CmdRouter;
 TYPE_INFO_PROTO(CmdRouter);
+IMPLEMENT_PROTO(Doc, CmdRouterDoc, CmdRouter);
 IMPLEMENT_PROTO(Cmd, CmdRouterCmd, CmdRouter);
 
 CmdRouter *CmdRouterCopy(Arena *a, CmdRouter *router);
@@ -81,7 +82,7 @@ void CmdRouterRehashRecursively(CmdRouter *router);
 
 #define MK_CMD_ROUTER(name_, descr, array, def) {   \
     .name = S(name_),                               \
-    .description = S(descr),                        \
+    .summary = S(descr),                        \
     .cmds = {                                       \
         (CmdName *)array,                           \
         ARRAY_LEN(array),                           \
@@ -122,8 +123,8 @@ typedef struct {
 DEFINE_SLICE(ArgGroup, ArgGroups);
 
 typedef struct ALIGN16 {
-    Str name, description;
-    Doc prologue, epilogue;
+    Str name, summary;
+    Doc synopsis, description, options;
 
     VMFrameInfo frame;
     Cmd         cmd;
@@ -140,6 +141,7 @@ TYPE_INFO_PROTO(OptMapper);
 
 Error OptMapperProcess(OptMapper *om, VM *vm, ExValues args);
 
+IMPLEMENT_PROTO(Doc, OptMapperDoc,       OptMapper);
 IMPLEMENT_PROTO(Cmd, OptMapperCmd,       OptMapper);
 IMPLEMENT_PROTO(Cmd, OptMapperCmd_Stack, OptMapper);
 IMPLEMENT_PROTO(Cmd, OptMapperCmd_Both,  OptMapper);

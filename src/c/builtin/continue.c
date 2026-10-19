@@ -31,7 +31,7 @@ END_IMPLEMENT
 
 OptMapper ContinueOpts = {
     .name = S("continue"),
-    .description = S("continue a loop"),
+    .summary = S("continue a loop"),
     .frame = { 1, 0 },
     .cmd = { &continueCmd },
     .groups = CONST_SLICE(ArgGroups, {

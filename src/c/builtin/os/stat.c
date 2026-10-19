@@ -54,7 +54,7 @@ END_IMPLEMENT
 
 OptMapper OSStatOpts = {
     .name = S("os stat"),
-    .description = S("file status info"),
+    .summary = S("file status info"),
     .frame = { 1, 0 },
     .cmd = { &osStatCmd },
     .groups = CONST_SLICE(ArgGroups, {

@@ -37,7 +37,7 @@ END_IMPLEMENT
 
 OptMapper StrJoinOpts = {
     .name = S("str join"),
-    .description = S("concat strings with the separator"),
+    .summary = S("concat strings with the separator"),
     .frame = { 2, 0 },
     .cmd = { &strJoinCmd },
     .groups = CONST_SLICE(ArgGroups, {

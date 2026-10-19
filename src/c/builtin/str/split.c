@@ -41,7 +41,7 @@ END_IMPLEMENT
 
 OptMapper StrSplitOpts = {
     .name = S("str split"),
-    .description = S("slice string by the separator"),
+    .summary = S("slice string by the separator"),
     .frame = { 2, 0 },
     .cmd = { &strSplitCmd },
     .groups = CONST_SLICE(ArgGroups, {

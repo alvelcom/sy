@@ -8,6 +8,7 @@
 #include "core/fmt.h"
 #include "core/vsn.h"
 
+#include "richtext/doc.h"
 #include "vm/command.h"
 
 #include "cmd/sy/bestline.h"
@@ -189,6 +190,17 @@ static Error repl(void *self, VM *vm) {
     return NoError;
 }
 
+static Str replSummary(void *self) { 
+    return S("run an interactive shell");
+}
+
+IMPLEMENT_PROTO(Cmd, SyReplCmd, Runtime);
+IMPLEMENT_CUSTOM(Cmd, SyReplCmd, Runtime)
+    .selfTI = &RuntimeTI,
+    .Run = repl,
+    .Summary = replSummary,
+END_IMPLEMENT
+
 /*
  * run and other small commands
  */
@@ -227,6 +239,17 @@ static Error run(void *self, VM *vm) {
     RETURN_TAILCALL(cmd, Run, vm);
 }
 
+static Str runSummary(void *self) { 
+    return S("run a script");
+}
+
+IMPLEMENT_PROTO(Cmd, SyRunCmd, Runtime);
+IMPLEMENT_CUSTOM(Cmd, SyRunCmd, Runtime)
+    .selfTI = &RuntimeTI,
+    .Run = run,
+    .Summary = runSummary,
+END_IMPLEMENT
+
 static Error eval(void *self, VM *vm) {
     defer { VMArgsRestore(vm); }
     Runtime *runtime = self;
@@ -244,13 +267,24 @@ static Error eval(void *self, VM *vm) {
     }
 
     SourceErrors errs = {};
+    defer { free(errs.a); }
     Error err = RuntimeEval(runtime, BytesToStr(code), &errs);
     if (errs.len > 0) {
-        free(errs.a);
         printErrors(&runtime->loader, errs);
     }
     return err;
 }
+
+static Str evalSummary(void *self) { 
+    return S("evaluate a syshell expression");
+}
+
+IMPLEMENT_PROTO(Cmd, SyEvalCmd, Runtime);
+IMPLEMENT_CUSTOM(Cmd, SyEvalCmd, Runtime)
+    .selfTI = &RuntimeTI,
+    .Run = eval,
+    .Summary = evalSummary,
+END_IMPLEMENT
 
 static Error version(void *self, VM *vm) {
     defer { VMArgsRestore(vm); }
@@ -267,18 +301,34 @@ static Error version(void *self, VM *vm) {
     return NoError;
 }
 
+static Str versionSummary(void *self) { 
+    return S("show syshell version and copyright");
+}
+
+IMPLEMENT_PROTO(Cmd, SyVersionCmd, Runtime);
+IMPLEMENT_CUSTOM(Cmd, SyVersionCmd, Runtime)
+    .selfTI = &RuntimeTI,
+    .Run = version,
+    .Summary = versionSummary,
+END_IMPLEMENT
+
 static Error help(void *self, VM *vm) {
     CmdRouter *router = self;
     defer { VMArgsRestore(vm); }
 
-    Writer w = MkIface(SinkWriter, &vm->out);
-    RichBlock b = NewRichBlock(w);
-
-    return JOIN_ERRORS(
-        CmdRouterCmd.Help(router, b),
-        EndRichBlock(w, b)
-    );
+    return SinkPutDoc(&vm->out, (Doc){ CmdRouterCmd.Doc, router });
 }
+
+static Str helpSummary(void *self) { 
+    return S("show this help");
+}
+
+IMPLEMENT_PROTO(Cmd, SyHelpCmd, CmdRouter);
+IMPLEMENT_CUSTOM(Cmd, SyHelpCmd, CmdRouter)
+    .selfTI = &CmdRouterTI,
+    .Run = help,
+    .Summary = helpSummary,
+END_IMPLEMENT
 
 static Error fallback(void *self, VM *vm) {
     if (vm->argstack.len == 0) {
@@ -298,23 +348,23 @@ Cmd NewSy(Arena *a, Runtime *r) {
     ARENA_NEW(a, CmdRouter, router) {};
 
     CmdName commands[] = {
-        { S("run"),       MkFunc(Cmd, run, r) },
-        { S("repl"),      MkFunc(Cmd, repl, r) },
-        { S("eval"),      MkFunc(Cmd, eval, r) },
-        { S("-c"),        MkFunc(Cmd, eval, r), .skip = true },
-        { S("--command"), MkFunc(Cmd, eval, r), .skip = true },
-        { S("version"),   MkFunc(Cmd, version, r) },
-        { S("--version"), MkFunc(Cmd, version, r), .skip = true },
-        { S("-v"),        MkFunc(Cmd, version, r), .skip = true },
-        { S("help"),      MkFunc(Cmd, help, router) },
-        { S("--help"),    MkFunc(Cmd, help, router), .skip = true },
-        { S("-h"),        MkFunc(Cmd, help, router), .skip = true },
+        { S("run"),       MkIface(SyRunCmd,  r) },
+        { S("repl"),      MkIface(SyReplCmd, r) },
+        { S("eval"),      MkIface(SyEvalCmd, r) },
+        { S("-c"),        MkIface(SyEvalCmd, r), .skip = true },
+        { S("--command"), MkIface(SyEvalCmd, r), .skip = true },
+        { S("version"),   MkIface(SyVersionCmd, r) },
+        { S("--version"), MkIface(SyVersionCmd, r), .skip = true },
+        { S("-v"),        MkIface(SyVersionCmd, r), .skip = true },
+        { S("help"),      MkIface(SyHelpCmd, router) },
+        { S("--help"),    MkIface(SyHelpCmd, router), .skip = true },
+        { S("-h"),        MkIface(SyHelpCmd, router), .skip = true },
     };
 
     CmdNames cmds = { commands, ARRAY_LEN(commands) };
     *router = (CmdRouter){
         .name = S("sy"),
-        .description = S("system shell"),
+        .summary = S("system shell"),
         .cmds = ARENA_COPY_SLICE(a, CmdNames, cmds),
         .hashes = ARENA_MAKE_SLICE(a, u32s, cmds.len, cmds.len),
         .default_ = MkFunc(Cmd, fallback, r),

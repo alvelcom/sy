@@ -32,6 +32,7 @@ typedef struct SourceFile {
 
     Str name;
     ZStr path;
+    Str scriptName; // argv[0] for a script
 
     Str       src;
     Lexems    lexems;
@@ -50,7 +51,6 @@ typedef struct {
     SourcePos   lastSourcePos;
 } Loader;
 
-T2(SourceFilePtr, Error) Load(Loader *l, Str name, SourceErrors *errs);
 void UnloadAll(Loader *l);
 
 typedef struct {
@@ -61,6 +61,7 @@ typedef struct {
     Loader loader;
     VM     vm;
 } Runtime;
+TYPE_INFO_PROTO(Runtime);
 
 void InitRuntime(Runtime *r, Str2s environ);
 void FreeRuntime(Runtime *r);

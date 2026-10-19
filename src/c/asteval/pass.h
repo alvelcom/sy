@@ -60,8 +60,8 @@ typedef struct Scope {
 
     Str name; // for debugging purposes
     Str funcName;
+    Str scriptName; // set only for scripts, not imports
                      
-
     FileScope *file;
 
     Scope    *parent;
@@ -70,12 +70,12 @@ typedef struct Scope {
     FuncDefs  funcs; // all functions defined in this scope
     FuncCalls calls; // all functions calls in this scope
 
-
     PipeInstances pipes;
     Scopes childs;
 
     FuncRouter root;   // hierarchy of all function names defined in this scope
     CmdRouter  router; // hierarchy of all names in global scope
+    CmdRouter  export;
 } Scope;
 
 // Frame keeps track of physical variable location in scope. Several Scopes can
