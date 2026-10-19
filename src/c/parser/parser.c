@@ -2017,6 +2017,7 @@ static NodeArg *arg(parser *p) {
         out->optional = true;
     }
     out->base = base(p, begin);
+    out->doc = commentAfter(p, p->pos);
     return out;
 }
 

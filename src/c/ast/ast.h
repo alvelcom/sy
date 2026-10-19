@@ -336,8 +336,9 @@ typedef struct NodeArg {
 
     Lexem prefix[3];
     bool optional;
-
     NodeExpr var;
+
+    CommentGroup *doc;
 } NodeArg;
 DEFINE_SLICE(NodeArg *,  NodeArgs);
 #define NodeArgToNode(a) ((Node){ .type = NArg, .arg = a })
