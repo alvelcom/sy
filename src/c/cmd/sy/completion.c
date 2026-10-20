@@ -602,9 +602,9 @@ static T2(Completions, Freer) omComplete(OptMapper *om, Strs words) {
         for (i32 i = 0; i < om->longOpts.len; i++) {
             OptKV opt = om->longOpts.a[i];
             Str key = APrintf(a, "--%s", opt.name);
-            Str description = opt.dst.description;
+            Str description = opt.dst.summary;
             if (opt.dst.fmt.len) {
-                description = APrintf(a, "(%s) %s", opt.dst.fmt, opt.dst.description);
+                description = APrintf(a, "(%s) %s", opt.dst.fmt, description);
             }
             APPEND_ARENA(a, out, ((Completion){
                 .text = key,
@@ -615,9 +615,9 @@ static T2(Completions, Freer) omComplete(OptMapper *om, Strs words) {
         for (i32 i = 0; i < om->shortOpts.len; i++) {
             OptKV opt = om->shortOpts.a[i];
             Str key = APrintf(a, "-%s", opt.name);
-            Str description = opt.dst.description;
+            Str description = opt.dst.summary;
             if (opt.dst.fmt.len) {
-                description = APrintf(a, "(%s) %s", opt.dst.fmt, opt.dst.description);
+                description = APrintf(a, "(%s) %s", opt.dst.fmt, description);
             }
             APPEND_ARENA(a, out, ((Completion){
                 .text = key,

@@ -44,14 +44,14 @@ OptMapper NewHashMapOpts = {
         .dst.fmt = S("int"),
         .dst.fmtCmd = INT_FMT,
         .dst.varLoc = MkLocalVarLoc(0),
-        .dst.description = S("allocate enough space to hold this many items")
+        .dst.summary = S("allocate enough space to hold this many items")
     }),
     .longOpts = CONST_SLICE(OptKVs, {
         .name = S("capacity"),
         .dst.fmt = S("int"),
         .dst.fmtCmd = INT_FMT,
         .dst.varLoc = MkLocalVarLoc(0),
-        .dst.description = S("allocate enough space to hold this many items")
+        .dst.summary = S("allocate enough space to hold this many items")
     }),
 };
 

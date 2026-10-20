@@ -217,3 +217,10 @@ static Error fileDescription(void *self, RichBlock b) {
 IMPLEMENT_CUSTOM(Doc, NodeFileDescriptionDoc, NodeFile)
     .Dump = fileDescription,
 END_IMPLEMENT
+
+Str CommentSummary(CommentGroup *group) {
+    if (group != NULL && group->text.len > 0) {
+        return group->text.a[0];
+    }
+    return EmptyStr;
+}

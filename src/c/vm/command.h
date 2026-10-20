@@ -102,7 +102,7 @@ typedef struct ArgDst {
 
     Str    name; // argument name for error messages
     Str    fmt;
-    Str    description;
+    Str    summary;
     FmtCmd fmtCmd;
 } ArgDst;
 DEFINE_SLICE(ArgDst, ArgDsts);

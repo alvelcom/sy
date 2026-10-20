@@ -310,6 +310,7 @@ static Error cmdRouterAdd(Arena *a, Scope *s, CmdRouter *router, FuncDef *sf) {
                 .parent = s,
                 .default_ = entry->cmd,
             };
+
             entry->cmd = MkIface(CmdRouterCmd, tmp);
             next = tmp;
         }
@@ -534,6 +535,7 @@ static void option(
     NodeWalk(opt->var._node, pass1Declaration, ctx);
 
     ArgDst dst = argDst(ctx, opt->var);
+    dst.summary = CommentSummary(opt->doc);
     bool isBool = optIsBool(opt->var);
 
     for (i32 i = 0; i < opt->keys.len; i++) {
@@ -566,6 +568,9 @@ static ArgGroup argGroup(NodeArgGroup *in, struct pass *ctx) {
         if (dst.type == NConvert) {
             dst = dst.convert->body;
         }
+
+        ArgDst argument = argDst(ctx, arg->var);
+        argument.summary = CommentSummary(arg->doc);
         if (dst.type == NExpand) {
             if (elipsisAlreadyFound) {
                 errorf(
@@ -573,13 +578,13 @@ static ArgGroup argGroup(NodeArgGroup *in, struct pass *ctx) {
                     "can't have two arguments with elipsis in the same group"
                 );
             }
-            out.elipsis = argDst(ctx, arg->var);
+            out.elipsis = argument;
             elipsisAlreadyFound = true;
         } else if (!elipsisAlreadyFound) {
             if (arg->optional) {
-                APPEND_ARENA(ctx->arena, out.optional, argDst(ctx, arg->var));
+                APPEND_ARENA(ctx->arena, out.optional, argument);
             } else {
-                APPEND_ARENA(ctx->arena, out.head, argDst(ctx, arg->var));
+                APPEND_ARENA(ctx->arena, out.head, argument);
             }
         } else {
             errorf(
