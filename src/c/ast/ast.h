@@ -499,6 +499,14 @@ typedef struct NodeImport {
     Str name;
 } NodeImport;
 
+typedef struct NodeFile {
+    NodeBase base;
+
+    CommentGroup *doc;
+
+    NodeStmts stmts;
+} NodeFile;
+
 extern const Str NodeNames[];
 
 extern const OpDefs ExprOps;

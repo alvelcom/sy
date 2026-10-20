@@ -207,3 +207,13 @@ END_IMPLEMENT
 IMPLEMENT_CUSTOM(Doc, FuncOptionsDoc, FuncHelp)
     .Dump = funcOptions,
 END_IMPLEMENT
+
+static Error fileDescription(void *self, RichBlock b) {
+    NodeFile *file = self;
+    assert(file != NULL);
+    assert(file->doc != NULL);
+    return dumpComment(SHIFT(file->doc->text, 1), b);
+}
+IMPLEMENT_CUSTOM(Doc, NodeFileDescriptionDoc, NodeFile)
+    .Dump = fileDescription,
+END_IMPLEMENT

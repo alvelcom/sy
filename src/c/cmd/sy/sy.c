@@ -202,7 +202,7 @@ IMPLEMENT_CUSTOM(Cmd, SyReplCmd, Runtime)
 END_IMPLEMENT
 
 /*
- * run and other small commands
+ * run
  */
 static Error run(void *self, VM *vm) {
     Runtime *runtime = self;
@@ -250,6 +250,9 @@ IMPLEMENT_CUSTOM(Cmd, SyRunCmd, Runtime)
     .Summary = runSummary,
 END_IMPLEMENT
 
+/*
+ * eval
+ */
 static Error eval(void *self, VM *vm) {
     defer { VMArgsRestore(vm); }
     Runtime *runtime = self;
@@ -286,6 +289,10 @@ IMPLEMENT_CUSTOM(Cmd, SyEvalCmd, Runtime)
     .Summary = evalSummary,
 END_IMPLEMENT
 
+
+/*
+ * version
+ */
 static Error version(void *self, VM *vm) {
     defer { VMArgsRestore(vm); }
 
@@ -312,6 +319,9 @@ IMPLEMENT_CUSTOM(Cmd, SyVersionCmd, Runtime)
     .Summary = versionSummary,
 END_IMPLEMENT
 
+/*
+ * help
+ */
 static Error help(void *self, VM *vm) {
     CmdRouter *router = self;
     defer { VMArgsRestore(vm); }
@@ -330,6 +340,9 @@ IMPLEMENT_CUSTOM(Cmd, SyHelpCmd, CmdRouter)
     .Summary = helpSummary,
 END_IMPLEMENT
 
+/*
+ * fallback
+ */
 static Error fallback(void *self, VM *vm) {
     if (vm->argstack.len == 0) {
         return repl(self, vm);

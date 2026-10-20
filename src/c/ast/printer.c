@@ -473,6 +473,12 @@ void NodeFormat(Node n, struct Format fmt, Writer w) {
         if (!printType) FPutLit("import ", w);
         STRFIELD("", import, name, "", "");
         return;
+
+    case NFile:
+        for (i32 i = 0; i < n.file->stmts.len; i++) {
+            NodeFormat(n.file->stmts.a[i]._node, fmt, w);
+        }
+        break;
     };
 
 #   undef _FIELD

@@ -13,3 +13,4 @@ TYPE_INFO_PROTO(FuncHelp);
 IMPLEMENT_PROTO(Doc, FuncSynopsisDoc, FuncHelp);
 IMPLEMENT_PROTO(Doc, FuncDescriptionDoc, FuncHelp);
 IMPLEMENT_PROTO(Doc, FuncOptionsDoc, FuncHelp);
+IMPLEMENT_PROTO(Doc, NodeFileDescriptionDoc, NodeFile);

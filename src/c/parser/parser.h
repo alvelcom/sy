@@ -5,7 +5,7 @@
 
 #include "ast/ast.h"
 
-NodeStmts SyParse(
+NodeFile *SyParse(
     Arena *a, Str src, Lexems lexems, SourcePos offset, SourceErrors *fe
 );
 

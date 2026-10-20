@@ -151,5 +151,5 @@ typedef struct FuncCall {
 } FuncCall;
 
 void ScopePass(
-    Arena *a, VM *vm, Scope *s, SourceErrors *errs, NodeStmts stmts
+    Arena *a, VM *vm, Scope *s, SourceErrors *errs, NodeStmts stmts, NodeFile *file
 );

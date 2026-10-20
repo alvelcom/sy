@@ -110,6 +110,10 @@ static void errorf(parser *p, const char *fmt, ...) {
 // base creates a NodeBase with SourceRange that begins at lexem `begin` and
 // ends at the current p->pos
 static NodeBase base(parser *p, i32 begin) {
+    if (begin >= p->lexems.len) {
+        return (NodeBase){ (SourceRange){ p->offset, p->offset } };
+    }
+
     i32 end;
     if (!eof(p)) {
         end = IDX(p->lexems, p->pos).space;
@@ -192,7 +196,7 @@ static void backtrack(parser *p, u32 pos) {
     Printf("(backtrack %d)\n", diff);
 #endif
 }
-        
+
 static bool lexemType(parser *p, enum Lex type) {
     if (eof(p)) {
         return false;
@@ -332,7 +336,7 @@ static bool statementContinues(parser *p) {
         return false;
     }
 
-    p->pos--; 
+    p->pos--;
     switch (cur(p).type) {
     case LIndent:
         int res = indentWeakCompare(p->currentStatementIndent, curText(p));
@@ -345,7 +349,7 @@ static bool statementContinues(parser *p) {
         backtrack(p, oldPos);
         if (res == 0) {
             return false;
-        }         
+        }
         errorf(p, "Bad indent: tabs and spaces in this line are used inconsistently versus the indent in a previous statement");
         return false;
 
@@ -391,7 +395,7 @@ static CommentGroup *commentBefore(parser *p, u32 pos) {
     if (comment->range.end >= begin) {
         return NULL;
     }
-    
+
     Str inbetween = SUBSLICE(
         p->src, comment->range.end - p->offset, begin - p->offset
     );
@@ -473,7 +477,7 @@ static NodeExpr maybeNumber(parser *p) {
         case 'o': i += 2; numBase = 8;  break;
         case 'd': i += 2; numBase = 10; break;
         case 'x': i += 2; numBase = 16; break;
-        case '0' ... '9': 
+        case '0' ... '9':
             hasBase = false;
             break;
         default:
@@ -569,7 +573,7 @@ static NodeExpr maybeWordExpr(parser *p) {
             .base = base(p, pos),
         };
         return NodeNilToExpr(out);
-    } 
+    }
 
     return (NodeExpr){};
 }
@@ -611,7 +615,7 @@ static NodeExpr map(parser *p, bool isDecl) {
         if (lexemText(p, S("}"))) {
             break;
         }
-        
+
         NodeMapEntry entry = {};
         if (lexemType(p, LWord)) {
             ARENA_NEW(p->a, NodeStr, s) {
@@ -769,7 +773,7 @@ static NodeExpr singleQuote(parser *p) {
     out->right = expectSymbol(p, S("'"));
     if (out->right.type == LNull) {
         errorf(p, "Single quote string is not closed");
-    } 
+    }
 
     out->base = base(p, begin);
     return NodeQuotedStrToExpr(out);
@@ -906,7 +910,7 @@ static NodeExpr doubleQuote(parser *p, bool isDecl) {
             APPEND(tmp, NodeVarToExpr(var));
             continue;
         }
-        
+
         Lexem left = expectSymbol(p, S("{"));
         if (left.type == LNull) {
             errorf(p, "unexpected symbol inside double quotes");
@@ -1029,7 +1033,7 @@ static NodeSelector idxOrSlice(parser *p) {
             second = expression(p);
             right = expectSymbol(p, S("]"));
         }
-        
+
         ARENA_NEW(p->a, NodeSlice, slice) {
             .begin = first,
             .end = second,
@@ -1119,13 +1123,13 @@ static NodeExpr primaryBase(parser *p, bool isDecl) {
     }
     switch (StrNextRune(curText(p), NULL)) {
     default:   return (NodeExpr){};
-    case  '$': return var(p);        
-    case  '{': return map(p, isDecl);        
-    case  '[': return array(p, isDecl);      
+    case  '$': return var(p);
+    case  '{': return map(p, isDecl);
+    case  '[': return array(p, isDecl);
     case  '(': return parens(p);
     case '\'': return singleQuote(p);
     case  '"': return doubleQuote(p, isDecl);
-    case U'«': return angleQuote(p, isDecl); 
+    case U'«': return angleQuote(p, isDecl);
     }
 }
 
@@ -1194,7 +1198,7 @@ static NodeExpr expandable(parser *p, bool isDecl) {
         };
         memcpy(expand->elipsis, elipsis, sizeof(elipsis));
         expr = NodeExpandToExpr(expand);
-    } 
+    }
 
     return expr;
 }
@@ -1202,7 +1206,7 @@ static NodeExpr expandable(parser *p, bool isDecl) {
 static NodeExpr declaration(parser *p) {
     _TRACE(p);
 
-    if ('(' == StrNextRune(curText(p), NULL)) { 
+    if ('(' == StrNextRune(curText(p), NULL)) {
         return convert(p);
     }
     return expandable(p, true);
@@ -1322,7 +1326,7 @@ static NodeExpr binary(parser *p, i32 maxPrecedence) {
         if (right.type == NNull) {
             errorf(p, "Can't find 2nd argument for the binary operator. Bad indentation?");
         }
-        
+
         ARENA_NEW(p->a, NodeBinary, bin) {
             .base = base(p, begin),
             .left = left,
@@ -1381,7 +1385,7 @@ static NodeExpr bareword(parser *p) {
             ARENA_NEW(p->a, NodeStr, str) {
                 .base = base(p, partBegin),
                 .str = SUBSLICE(
-                    p->src, 
+                    p->src,
                     p->lexems.a[partBegin].begin,
                     p->lexems.a[partLast].end
                 ),
@@ -1573,7 +1577,7 @@ static NodeCmd while_(parser *p) {
     return NodeWhileToCmd(out);
 }
 
-// <for> = for [<decl>] [in <expr>] <chain> 
+// <for> = for [<decl>] [in <expr>] <chain>
 static NodeCmd for_(parser *p) {
     _TRACE(p);
     i32 begin = p->pos;
@@ -1588,7 +1592,7 @@ static NodeCmd for_(parser *p) {
             out->vars[1] = declaration(p);
         }
     }
-    
+
     Lexem in = expect(p, LWord, S("in"));
     if (in.type != LNull) {
         out->iterator = expression(p);
@@ -1611,7 +1615,7 @@ static NodeCmd if_(parser *p) {
     out->else_ = expect(p, LWord, S("else"));
     if (out->else_.type) {
         if (lexemText(p, S("if"))) {
-            out->otherwise = if_(p);            
+            out->otherwise = if_(p);
         } else if (lexemText(p, S("for"))) {
             out->otherwise = for_(p);
         } else {
@@ -2092,7 +2096,7 @@ static NodeFunc *func(parser *p) {
         }
         APPEND_ARENA(p->a, f->opts, opt_);
     }
-    
+
     for (;;) {
         NodeArgGroup *group = argGroup(p);
         if (group) {
@@ -2193,7 +2197,7 @@ static NodeStmt maybeStatement(parser *p) {
 static NodeStmts statements(parser *p) {
     _TRACE(p);
 
-    NodeStmts stmts = {0};
+    NodeStmts stmts = {};
     defer { free(stmts.a); };
 
     while (!eof(p)) {
@@ -2206,13 +2210,38 @@ static NodeStmts statements(parser *p) {
     }
 
     if (stmts.len == 0) {
-        return (NodeStmts){0};
+        return (NodeStmts){};
     }
 
     return (NodeStmts){
         .a = ARENA_COPY_N(p->a, stmts.a, stmts.len),
         .len = stmts.len,
     };
+}
+
+static NodeFile *file(parser *p) {
+    _TRACE(p);
+
+    CONSUME_ALL(p, LComment, LNewline, LIndent);
+
+    i32 begin = p->pos;
+    CommentGroup *doc = NULL;
+    assert(p->commentPos == 0);
+    if (p->comments.len > 0 && (eof(p)
+        || p->comments.a[0].range.end <= p->offset + p->lexems.a[begin].space
+    )) {
+        doc = &p->comments.a[0];
+        p->commentPos = 1;
+    }
+    NodeStmts stmts = statements(p);
+
+    ARENA_NEW(p->a, NodeFile, out) {
+        .base = base(p, begin),
+        .doc = doc,
+        .stmts = stmts,
+    };
+
+    return out;
 }
 
 static CommentGroups joinComments(
@@ -2308,18 +2337,18 @@ static void preprocess(parser *p) {
     p->lexems = filtered;
 }
 
-NodeStmts SyParse(
+NodeFile *SyParse(
     Arena *a, Str src, Lexems lexems, SourcePos offset, SourceErrors *fe
 ) {
     parser p = {
         .a = a,
         .src = src,
-        .lexems = lexems, 
+        .lexems = lexems,
         .errs = *fe,
         .offset = offset
     };
     preprocess(&p);
-    NodeStmts out = statements(&p);
+    NodeFile *out = file(&p);
     *fe = p.errs;
     return out;
 }
@@ -2333,7 +2362,7 @@ static NodeStmt wrapExpr(Arena *a, NodeExpr expr) {
     };
     words.a[0] = NodeStrToExpr(put);
     words.a[1] = expr;
-    
+
     ARENA_NEW(a, NodeExec, exec) {
         .base.range = expr.base->range,
         .words = words,
@@ -2351,7 +2380,7 @@ NodeStmts SyREPLParse(
     parser p = {
         .a = a,
         .src = src,
-        .lexems = lexems, 
+        .lexems = lexems,
         .errs = *fe,
         .offset = offset
     };

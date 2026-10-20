@@ -278,6 +278,11 @@ static i32 nodeWalkEx(
         break;
     case NImport:
         break;
+    case NFile:
+        for (i32 i = 0; i < n.file->stmts.len; i++) {
+            out += nodeWalkEx(n.file->stmts.a[i]._node, pre, post, arg, stack);
+        }
+        break;
     }
 
     if (post) {

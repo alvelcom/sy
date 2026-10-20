@@ -94,7 +94,10 @@ static bool SFParse(Frame *global, SourceFile *sf, SourceErrors *errs) {
     if (sf->path.a == ReplPath.a) {
         sf->stmts = SyREPLParse(sf->arena, sf->src, sf->lexems, pos, errs);
     } else {
-        sf->stmts = SyParse(sf->arena, sf->src, sf->lexems, pos, errs);
+        sf->file = SyParse(sf->arena, sf->src, sf->lexems, pos, errs);
+        if (sf->file != NULL) {
+            sf->stmts = sf->file->stmts;
+        }
     }
     if (errs->len > 0) {
         sf->state = SFError;
@@ -139,7 +142,7 @@ static bool SFParse(Frame *global, SourceFile *sf, SourceErrors *errs) {
 static bool SFScope(Frame *global, VM *vm, SourceFile *sf, SourceErrors *errs) {
     assert(sf->state == SFParsed);
 
-    ScopePass(sf->arena, vm, sf->scope, errs, sf->stmts);
+    ScopePass(sf->arena, vm, sf->scope, errs, sf->stmts, sf->file);
     if (errs->len) {
         sf->state = SFError;
         return false;

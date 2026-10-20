@@ -32,6 +32,8 @@ struct pass {
     VM    *vm;
     Scope *scope;
 
+    NodeFile *file; // NULL for REPL
+
     SourceErrors *errs;
 
     i32 lastFunc;
@@ -89,12 +91,13 @@ static void pass1(struct pass *ctx, NodeStmts stmts);
 static void pass2(struct pass *ctx, NodeStmts stmts);
 
 void ScopePass(
-    Arena *a, VM *vm, Scope *s, SourceErrors *errs, NodeStmts stmts
+    Arena *a, VM *vm, Scope *s, SourceErrors *errs, NodeStmts stmts, NodeFile *file
 ) {
     struct pass ctx = {
         .arena = a,
         .vm = vm,
         .scope = s,
+        .file = file,
         .errs = errs,
         .lastFunc = s->funcs.len,
         .lastPipe = s->pipes.len,
@@ -1627,6 +1630,21 @@ static void pass2Scope(struct pass *ctx, Scope *s) {
         pass2(&ctx2, sf->func->body.block->stmts);
     }
 
+    if (isGlobal
+        && ctx->file != NULL
+        && ctx->file->doc != NULL
+        && ctx->file->doc->text.len > 0
+    ) {
+        CmdName *cmdName = CmdRouterFind(&ctx->scope->export, S("main"));
+        if (cmdName != NULL && CAST(cmdName->cmd, CmdRouterCmd) != NULL) {
+            CmdRouter *main = CAST(cmdName->cmd, CmdRouterCmd);
+            main->summary = IDX(ctx->file->doc->text, 0);
+            if (ctx->file->doc->text.len > 1) {
+                main->prologue = MkIface(NodeFileDescriptionDoc, ctx->file);
+            }
+        }
+    }
+
     for (i32 i = isGlobal*ctx->lastPipe; i < s->pipes.len; i++) {
         PipeInstance *sp = s->pipes.a[i];
 
@@ -1656,6 +1674,5 @@ static void pass2(struct pass *ctx, NodeStmts stmts) {
         NodeWalk(stmts.a[i]._node, pass2Visiter, ctx);
     }
     pass2Scope(ctx, s);
-
 }
 

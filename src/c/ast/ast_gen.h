@@ -44,6 +44,7 @@ enum Node : u32 {
     NCmdStmt,
     NAssign,
     NImport,
+    NFile,
     NOpt,
     NArg,
 };
@@ -91,6 +92,7 @@ typedef struct NodeForward    NodeForward;
 typedef struct NodeCmdStmt    NodeCmdStmt;
 typedef struct NodeAssign     NodeAssign;
 typedef struct NodeImport     NodeImport;
+typedef struct NodeFile       NodeFile;
 typedef struct NodeOpt        NodeOpt;
 typedef struct NodeArg        NodeArg;
 
@@ -140,6 +142,7 @@ typedef struct {
         NodeCmdStmt    *cmdStmt;
         NodeAssign     *assign;
         NodeImport     *import;
+        NodeFile       *file;
         NodeOpt        *opt;
         NodeArg        *arg;
     };
@@ -339,6 +342,7 @@ typedef union NodeStmt {
             NodeCmdStmt    *cmdStmt;
             NodeAssign     *assign;
             NodeImport     *import;
+            NodeFile       *file;
             NodeFunc       *func;
         };
     };
@@ -349,6 +353,7 @@ typedef union NodeStmt {
 #define NodeCmdStmtToStmt(n)    ((NodeStmt){.type = NCmdStmt, .cmdStmt = (n)})
 #define NodeAssignToStmt(n)     ((NodeStmt){.type = NAssign, .assign = (n)})
 #define NodeImportToStmt(n)     ((NodeStmt){.type = NImport, .import = (n)})
+#define NodeFileToStmt(n)       ((NodeStmt){.type = NFile, .file = (n)})
 #define NodeFuncToStmt(n)       ((NodeStmt){.type = NFunc, .func = (n)})
 
 #define NodeToStmt(n) ({ \
@@ -358,6 +363,7 @@ typedef union NodeStmt {
         case NCmdStmt   :     \
         case NAssign    :     \
         case NImport    :     \
+        case NFile      :     \
         case NFunc      :     \
             out._node = in;   \
             break;            \

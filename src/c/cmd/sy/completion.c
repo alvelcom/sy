@@ -384,7 +384,7 @@ static CompleteResult TreeComplete(void *self, Str in, i32 pos) {
         return (CompleteResult){};
     }
 
-    NodeStmts stmts = SyParse(&tmp, in, lexems, 0, &errs);
+    NodeStmts stmts = SyREPLParse(&tmp, in, lexems, 0, &errs);
     for (i32 i = 0; i < stmts.len; i++) {
         Node stmt = stmts.a[i]._node;
         Nodes stack = NodeFindByPos(&tmp, stmt, pos);

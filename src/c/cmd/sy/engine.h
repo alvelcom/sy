@@ -36,6 +36,7 @@ typedef struct SourceFile {
 
     Str       src;
     Lexems    lexems;
+    NodeFile *file; // NULL for repl
     NodeStmts stmts;
     Strs      imports;
     Scope    *scope;
