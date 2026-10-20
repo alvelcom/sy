@@ -55,6 +55,16 @@ static WrapAction ingest(
         }
         return WABacktrack;
     }
+
+    // Don't split after this symbols
+    switch (r) {
+    case '"':
+    case '\'':
+    case U'«':
+    case U'»':
+    case '-':
+        return WASymbol;
+    }
     return RuneIsSeparator(r) ? WARemember : WASymbol;
 }
 
