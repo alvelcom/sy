@@ -64,6 +64,8 @@ typedef struct CmdRouter {
 
     void *parent; // must be unique for each scope/parent, NULL for static.
                   // used in astpass
+    bool imported;
+
     CmdNames cmds;
     u32s     hashes;
     Cmd      default_;

@@ -1640,12 +1640,21 @@ static void pass2Scope(struct pass *ctx, Scope *s) {
         && ctx->file->doc != NULL
         && ctx->file->doc->text.len > 0
     ) {
+        Str summary = IDX(ctx->file->doc->text, 0);
+        Doc prologue = {};
+        if (ctx->file->doc->text.len > 1) {
+            prologue = MkIface(NodeFileDescriptionDoc, ctx->file);
+        }
+
         CmdName *cmdName = CmdRouterFind(&ctx->scope->export, S("main"));
-        if (cmdName != NULL && CAST(cmdName->cmd, CmdRouterCmd) != NULL) {
+        if (s->export.imported) {
+            s->export.summary = summary;
+            s->export.prologue = prologue;
+        } else if (cmdName != NULL) {
             CmdRouter *main = CAST(cmdName->cmd, CmdRouterCmd);
-            main->summary = IDX(ctx->file->doc->text, 0);
-            if (ctx->file->doc->text.len > 1) {
-                main->prologue = MkIface(NodeFileDescriptionDoc, ctx->file);
+            if (main != NULL) {
+                main->summary = summary;
+                main->prologue = prologue;
             }
         }
     }

@@ -130,7 +130,7 @@ static bool SFParse(Frame *global, SourceFile *sf, SourceErrors *errs) {
             .frame = global,
             .router.default_ = MkIface(CmdRouterCmd, &Builtins),
             .export.name = importName,
-            .export.summary = APrintf(sf->arena, "import %s", importName),
+            .export.imported = sf->scriptName.len == 0,
         };
         sf->scope = s;
     }

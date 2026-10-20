@@ -177,14 +177,19 @@ static Error routerHelpName(void *self, RichBlock b) {
 
 static Error routerHelpSynopsis(void *self, RichBlock b) {
     CmdRouter *router = self;
-    TRY(RichPrintln(b, BOLD, router->name, S(" <subcommand> ...")));
 
-    OptMapper *om = CmdCastToOptMapper(router->default_);
-    if (om != NULL && om->synopsis.tab) {
-        TRY(RichPrintln(b, S("\nor fallback to\n")));
-        TRY(ICALL(om->synopsis, Dump, b));        
+    if (router->imported) {
+        return RichPrintln(b, S("import "), BOLD, router->name);
+    } else {
+        TRY(RichPrintln(b, BOLD, router->name, S(" <subcommand> ...")));
+
+        OptMapper *om = CmdCastToOptMapper(router->default_);
+        if (om != NULL && om->synopsis.tab) {
+            TRY(RichPrintln(b, S("\nor fallback to\n")));
+            TRY(ICALL(om->synopsis, Dump, b));
+        }
+        return NoError;
     }
-    return NoError;
 }
 
 static Error routerHelpSubcommands(void *self, RichBlock b) {
@@ -260,7 +265,7 @@ static Error routerHelp(void *self, RichBlock b) {
         TRY(DumpInRichBlock(b, indented, router->prologue));
     }
 
-    TRY(RichPrintln(b, BOLD, S("\nSUBCOMMANDS")));
+    TRY(RichPrintln(b, BOLD, router->imported ? S("\nFUNCTIONS") : S("\nSUBCOMMANDS")));
     TRY(DumpInRichBlock(b, indented, MkFunc(Doc, routerHelpSubcommands, router)));
 
     OptMapper *om = CmdCastToOptMapper(router->default_);
