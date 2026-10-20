@@ -45,7 +45,6 @@ const Str NodeNames[] = {
     [NForward]    = S("Forward"),
     [NCmdStmt]    = S("CmdStmt"),
     [NAssign]     = S("Assign"),
-    [NDefer]      = S("Defer"),
     [NImport]     = S("Import"),
     [NOpt]        = S("Opt"),
     [NArg]        = S("Arg"),

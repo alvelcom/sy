@@ -469,8 +469,6 @@ void NodeFormat(Node n, struct Format fmt, Writer w) {
     case NExpand:
         FIELD("", expand, expr, "", "...");
         break;
-    case NDefer:
-        NOT_IMPLEMENTED();
     case NImport:
         if (!printType) FPutLit("import ", w);
         STRFIELD("", import, name, "", "");

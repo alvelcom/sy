@@ -118,12 +118,12 @@ static i32 nodeWalkEx(
         break;
     case NField:
         break;
-    case NIndex: 
+    case NIndex:
         out += nodeWalkEx(n.index->index._node, pre, post, arg, stack);
         break;
     case NAppend:
         break;
-    case NSlice: 
+    case NSlice:
         out += nodeWalkEx(n.slice->begin._node, pre, post, arg, stack);
         out += nodeWalkEx(n.slice->end._node, pre, post, arg, stack);
         break;
@@ -131,7 +131,7 @@ static i32 nodeWalkEx(
         break;
     case NAt:
         break;
-    case NPathSel: 
+    case NPathSel:
         out += nodeWalkEx(NodeVarToExpr(&n.pathSel->path)._node, pre, post, arg, stack);
         break;
     case NUnderscore:
@@ -143,9 +143,9 @@ static i32 nodeWalkEx(
     case NConvert:
         out += nodeWalkEx(n.convert->body._node, pre, post, arg, stack);
         break;
-    case NStr: 
+    case NStr:
         break;
-    case NWord: 
+    case NWord:
         for (i32 i = 0; i < n.word->exprs.len; i++) {
             out += nodeWalkEx(n.word->exprs.a[i]._node, pre, post, arg, stack);
         }
@@ -156,17 +156,17 @@ static i32 nodeWalkEx(
         break;
     case NBool:
         break;
-    case NQuotedStr: 
+    case NQuotedStr:
         for (i32 i = 0; i < n.quotedStr->parts.len; i++) {
             out += nodeWalkEx(n.quotedStr->parts.a[i]._node, pre, post, arg, stack);
         }
         break;
-    case NArray: 
+    case NArray:
         for (i32 i = 0; i < n.array->entries.len; i++) {
             out += nodeWalkEx(n.array->entries.a[i].value._node, pre, post, arg, stack);
         }
         break;
-    case NMap: 
+    case NMap:
         for (i32 i = 0; i < n.map->entries.len; i++) {
             out += nodeWalkEx(n.map->entries.a[i].key._node, pre, post, arg, stack);
             out += nodeWalkEx(n.map->entries.a[i].value._node, pre, post, arg, stack);
@@ -178,7 +178,7 @@ static i32 nodeWalkEx(
     case NArg:
         out += nodeWalkEx(n.arg->var._node, pre, post, arg, stack);
         break;
-    case NFunc: 
+    case NFunc:
         for (i32 i = 0; i < n.func->opts.len; i++) {
             NodeOpt *opt = n.func->opts.a[i];
             out += nodeWalkEx(NodeOptToNode(opt), pre, post, arg, stack);
@@ -191,28 +191,28 @@ static i32 nodeWalkEx(
         }
         out += nodeWalkEx(n.func->body._node, pre, post, arg, stack);
         break;
-    case NInlineExpr: 
+    case NInlineExpr:
         out += nodeWalkEx(n.inlineExpr->expr._node, pre, post, arg, stack);
         break;
-    case NInlineCmd: 
+    case NInlineCmd:
         out += nodeWalkEx(n.inlineCmd->cmd._node, pre, post, arg, stack);
         break;
-    case NCurry: 
+    case NCurry:
         out += nodeWalkEx(n.curry->cmd._node, pre, post, arg, stack);
         break;
-    case NUnary: 
+    case NUnary:
         out += nodeWalkEx(n.unary->expr._node, pre, post, arg, stack);
         break;
-    case NBinary: 
+    case NBinary:
         out += nodeWalkEx(n.binary->left._node, pre, post, arg, stack);
         out += nodeWalkEx(n.binary->right._node, pre, post, arg, stack);
         break;
-    case NExec: 
+    case NExec:
         for (i32 i = 0; i < n.exec->words.len; i++) {
             out += nodeWalkEx(n.exec->words.a[i]._node, pre, post, arg, stack);
         }
         break;
-    case NFor: 
+    case NFor:
         out += nodeWalkEx(n.for_->vars[0]._node, pre, post, arg, stack);
         out += nodeWalkEx(n.for_->vars[1]._node, pre, post, arg, stack);
         out += nodeWalkEx(n.for_->iterator._node, pre, post, arg, stack);
@@ -222,13 +222,13 @@ static i32 nodeWalkEx(
         out += nodeWalkEx(n.forIf->cond._node, pre, post, arg, stack);
         out += nodeWalkEx(n.forIf->chain._node, pre, post, arg, stack);
         break;
-    case NIf: 
+    case NIf:
         out += nodeWalkEx(n.if_->cond._node, pre, post, arg, stack);
         out += nodeWalkEx(n.if_->then._node, pre, post, arg, stack);
         out += nodeWalkEx(n.if_->otherwise._node, pre, post, arg, stack);
         break;
 
-    case NWhile: 
+    case NWhile:
         out += nodeWalkEx(n.while_->cond._node, pre, post, arg, stack);
         out += nodeWalkEx(n.while_->body._node, pre, post, arg, stack);
         break;
@@ -238,7 +238,7 @@ static i32 nodeWalkEx(
     case NSelect:
         NOT_IMPLEMENTED();
         break;
-    case NBlock: 
+    case NBlock:
         for (i32 i = 0; i < n.block->stmts.len; i++) {
             out += nodeWalkEx(n.block->stmts.a[i]._node, pre, post, arg, stack);
         }
@@ -249,7 +249,7 @@ static i32 nodeWalkEx(
             pre, post, arg, stack
         );
         break;
-    case NBinCmd: 
+    case NBinCmd:
         out += nodeWalkEx(n.binCmd->left._node, pre, post, arg, stack);
         out += nodeWalkEx(n.binCmd->right._node, pre, post, arg, stack);
         break;
@@ -260,10 +260,10 @@ static i32 nodeWalkEx(
         out += nodeWalkEx(n.redirect->cmd._node, pre, post, arg, stack);
         out += nodeWalkEx(n.redirect->file._node, pre, post, arg, stack);
         break;
-    case NCmdStmt: 
+    case NCmdStmt:
         out += nodeWalkEx(n.cmdStmt->cmd._node, pre, post, arg, stack);
         break;
-    case NAssign: 
+    case NAssign:
         for (i32 i = 0; i < n.assign->left.len; i++) {
             out += nodeWalkEx(n.assign->left.a[i]._node, pre, post, arg, stack);
         }
@@ -275,9 +275,6 @@ static i32 nodeWalkEx(
         break;
     case NExpand:
         out += nodeWalkEx(n.expand->expr._node, pre, post, arg, stack);
-        break;
-    case NDefer:
-        NOT_IMPLEMENTED();
         break;
     case NImport:
         break;
