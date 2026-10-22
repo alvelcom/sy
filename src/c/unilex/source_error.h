@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <stdarg.h>
+
 #include "core/error.h"
 
 extern const Str ReplPath;
@@ -11,7 +13,7 @@ extern const Str ReplPath;
 // hence SourcePos is a globally unique source position identifier.
 typedef i32 SourcePos;
 
-// (0, SourcePosTrap) is a prohibited interval, it's used to detect errors.
+// [0, SourcePosTrap) is a prohibited range, it's used to detect errors.
 #define SourcePosTrap ((SourcePos)(1024*1024))
 
 typedef struct {
@@ -33,4 +35,6 @@ typedef struct {
     i32 begin, end; // in `text`
 } SourceRangeInfo;
 SourceRangeInfo GetSourceRangeInfo(Str src, SourceRange file, SourceRange target);
+
+struct SourceError *MkSourceError(SourceRange range, const char *fmt, va_list ap);
 

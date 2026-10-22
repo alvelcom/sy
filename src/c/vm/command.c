@@ -4,6 +4,7 @@
 #include "core/hash.h"
 #include "core/defer.h"
 #include "core/reflection.h"
+#include "core/unicode.h"
 
 #include "richtext/doc.h"
 #include "vm/value.h"

@@ -68,9 +68,9 @@ static Error toInt(void *self, VM *vm, i32 inLen) {
     }
 
     MemValue *m = &IDX(vm->argstack, 0);
-    char buf[128];
-    i32 len = snprintf(buf, sizeof(buf), "%" PRId64, m->v._int.i);
-    m->v = MkStr(vm->zone, (Str){ buf, len });
+    Bytes buf = LOCAL(Bytes, 128);
+    SHOULD_PASS(FormatI64(MkIface(FixedBytesWriter, &buf), F(), m->v._int.i));
+    m->v = MkStr(vm->zone, BytesToStr(buf));
     return NoError;
 }
 

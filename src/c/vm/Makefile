@@ -1,6 +1,6 @@
 CROOT = ..
 
-DEPS = core
-TEST_DEPS = ast richtext
+DEPS = core ast richtext unilex
+TEST_DEPS = 
 
 include ../Makefile.pkg

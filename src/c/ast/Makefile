@@ -1,5 +1,5 @@
 CROOT = ..
 
-DEPS = core
+DEPS = core unilex
 
 include $(CROOT)/Makefile.pkg

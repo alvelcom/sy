@@ -81,30 +81,20 @@ static Lexem cur(parser *p);
 static bool  eof(parser *p) { return p->pos >= p->lexems.len; }
 
 static void errorf(parser *p, const char *fmt, ...) {
-    isize hdr = sizeof(struct SourceError);
-    assert(hdr < 128);
-    Bytes buf = { aligned_alloc(16, 128), hdr, 128 };
+    Lexem lexem = eof(p) ? LAST(p->lexems) : cur(p);
+    SourceRange range = {
+        .begin = p->offset + lexem.begin,
+        .end   = p->offset + lexem.end,
+    };
 
     va_list ap;
     va_start(ap, fmt);
-    FVPrintf(MkIface(BytesWriter, &buf), fmt, ap);
+    struct SourceError *err = MkSourceError(range, fmt, ap);
     va_end(ap);
 
-    struct {
-        struct SourceError se;
-        char buf[];
-    } *err = (void *)buf.a;
+    PRINTF(p, "ERROR: %s", err->msg);
 
-    Lexem lexem = eof(p) ? LAST(p->lexems) : cur(p);
-    err->se = (struct SourceError){
-        .range.begin = p->offset + lexem.begin,
-        .range.end   = p->offset + lexem.end,
-        .msg = { err->buf, buf.len - hdr },
-    };
-
-    PRINTF(p, "ERROR: %s", err->se.msg);
-
-    APPEND(p->errs, &err->se);
+    APPEND(p->errs, err);
 }
 
 // base creates a NodeBase with SourceRange that begins at lexem `begin` and

@@ -6,8 +6,7 @@
 #include "core/reflection.h"
 
 #include "richtext/rich.h"
-
-#include "source_error.h"
+#include "unilex/source_error.h"
 
 const Str ReplPath = S("<-REPL->");
 
@@ -63,4 +62,24 @@ SourceRangeInfo GetSourceRangeInfo(Str src, SourceRange file, SourceRange target
         .begin = target.begin - lineBegin,
         .end   = target.end   - lineBegin,
     };
+}
+
+struct SourceError *MkSourceError(SourceRange range, const char *fmt, va_list ap) {
+    isize hdr = sizeof(struct SourceError);
+    assert(hdr < 128);
+    Bytes buf = { aligned_alloc(16, 128), hdr, 128 };
+
+    SHOULD_PASS(FVPrintf(MkIface(BytesWriter, &buf), fmt, ap));
+
+    struct {
+        struct SourceError se;
+        char buf[];
+    } *err = (void *)buf.a;
+
+    err->se = (struct SourceError){
+        .range = range,
+        .msg = { err->buf, buf.len - hdr },
+    };
+
+    return &err->se;
 }

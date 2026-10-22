@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2024-2026 Pavel Khusainov
 
-#include <string.h>
-
 #include "core/defer.h"
 #include "core/fmt.h"
 #include "core/reflection.h"
@@ -10,6 +8,10 @@
 #include "core/unicode.h"
 
 #include "unilex/lexer.h"
+
+#ifndef EOF
+#   define EOF (-1)
+#endif
 
 typedef struct {
     Arena *arena;
@@ -151,29 +153,18 @@ static u32 addN(lexer *l, bool cond(rune r), u32 n) {
     return n;
 }
 
-static void error(lexer *l, Str msg) {
-    struct {
-        struct SourceError err;
-        char msg[];
-    } *err = malloc(sizeof(*err) + ROUNDUP(16, msg.len));
-
-    memcpy(err->msg, msg.a, msg.len);
-    err->err = (struct SourceError){
-        .range.begin = l->offset + l->built.begin,
-        .range.end = l->offset + l->built.end,
-        .msg = { err->msg, msg.len },
-    };
-    APPEND((*l->errs), &err->err);
-}
-
 static void errorf(lexer *l, const char *fmt, ...) {
-    char buf[512];
+    SourceRange range = {
+        .begin = l->offset + l->built.begin,
+        .end = l->offset + l->built.end,
+    };
+
     va_list ap;
     va_start(ap, fmt);
-    vsnprintf(buf, sizeof(buf), fmt, ap);
+    struct SourceError *err = MkSourceError(range, fmt, ap);
     va_end(ap);
 
-    error(l, InplaceStr(buf));
+    APPEND((*l->errs), err);
 }
 
 static next stateComment(lexer *l);

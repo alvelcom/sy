@@ -93,9 +93,13 @@ static void *pumpToFD(void *voidArg) {
     defer { ThreadControlDone(ThisThread); }
     defer { Close(arg->dst); }
 
-    char buf[32] = {};
-    snprintf(buf, sizeof(buf), "pumpTo(%d)", arg->dst);
-    ThreadSetName(InplaceStr(buf));
+    Bytes buf = LOCAL(Bytes, 32);
+    SHOULD_PASS(FPrintf(
+        MkIface(FixedBytesWriter, &buf),
+        "pumpTo(%d)", arg->dst
+    ));
+    APPEND_LOCAL(buf, 0);
+    ThreadSetName(BytesToStr(buf));
 
     defer { Close(arg->dst); };
     DirectWriter w = MkFDWriter(arg->dst);
@@ -187,9 +191,13 @@ static void *pumpFromFD(void *voidArg) {
     defer { ThreadControlDone(ThisThread); }
     defer { Close(arg->src); }
     
-    char buf[32];
-    snprintf(buf, sizeof(buf), "pumpFrom(%d)", arg->src);
-    ThreadSetName(InplaceStr(buf));
+    Bytes buf = LOCAL(Bytes, 32);
+    SHOULD_PASS(FPrintf(
+        MkIface(FixedBytesWriter, &buf),
+        "pumpFrom(%d)", arg->src
+    ));
+    APPEND_LOCAL(buf, 0);
+    ThreadSetName(BytesToStr(buf));
 
     char space[4096];
     struct BufferedReader r = {

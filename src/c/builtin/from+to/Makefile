@@ -1,6 +1,5 @@
 CROOT = ../..
 
-DEPS = core vm
-TEST_DEPS = richtext
+DEPS = core richtext unilex ast vm
 
 include ${CROOT}/Makefile.pkg

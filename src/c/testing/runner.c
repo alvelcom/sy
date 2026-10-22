@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2024-2026 Pavel Khusainov
 
-#include "runner.h"
-
 #include <stdio.h>
 #include <string.h>
 
 #include "core/defer.h"
 #include "core/fmt.h"
-#include "core/nsync.h"
+#include "core/sync.h"
 #include "core/sync_io.h"
+
+#include "testing/runner.h"
 
 DirectWriter RealStdOut;
 DirectWriter RealStdErr;

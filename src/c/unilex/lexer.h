@@ -4,13 +4,11 @@
 // Lexer converts source text to a stream of tokens or lexems.
 #pragma once
 
-#include <stdio.h>
-
 #include "core/arena.h"
 #include "core/io.h"
 #include "core/struct_format.h"
 
-#include "source_error.h"
+#include "unilex/source_error.h"
 
 enum Lex : u8 {
     LNull,

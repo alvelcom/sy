@@ -1,6 +1,7 @@
 .build/
 .gdb_history
 sysh.strip
+pkg.test
 sysh-*
 /sy
 tmp

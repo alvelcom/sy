@@ -1,6 +1,5 @@
 CROOT = ..
 
-DEPS = core ast vm
-TEST_DEPS = builtin/from+to builtin/new builtin
+DEPS = core ast vm richtext unilex builtin/from+to builtin/new builtin/jobs builtin/os builtin/str builtin/runtime builtin
 
 include $(CROOT)/Makefile.pkg

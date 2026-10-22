@@ -9,8 +9,7 @@
 #include "core/simd.h"
 
 #include "richtext/rich.h"
-
-#include "source_error.h"
+#include "unilex/source_error.h"
 
 typedef struct VM VM;
 
