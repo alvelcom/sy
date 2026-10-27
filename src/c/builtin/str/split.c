@@ -4,6 +4,7 @@
 #include "core/reflection.h"
 
 #include "vm/command.h"
+#include "richtext/doc.h"
 
 #include "builtin/formatters.h"
 
@@ -39,15 +40,19 @@ IMPLEMENT_CUSTOM(Cmd, strSplitCmd, Empty)
     .Run = strSplit,
 END_IMPLEMENT
 
+#define DSC \
+    "Returns a list of strings.\n"
+
 OptMapper StrSplitOpts = {
     .name = S("str split"),
     .summary = S("slice string by the separator"),
+    .description = MkIface(StrDoc, &S(DSC)),
     .frame = { 2, 0 },
     .cmd = { &strSplitCmd },
     .groups = CONST_SLICE(ArgGroups, {
         .head = CONST_SLICE(ArgDsts,
-            { .varLoc = MkLocalVarLoc(0), .fmt=S("str"), .fmtCmd = STR_FMT },
-            { .varLoc = MkLocalVarLoc(1), .fmt=S("str"), .fmtCmd = STR_FMT }
+            { .varLoc = MkLocalVarLoc(0), .fmt=S("str"), .fmtCmd = STR_FMT, .name = S("sep") },
+            { .varLoc = MkLocalVarLoc(1), .fmt=S("str"), .fmtCmd = STR_FMT, .name = S("str") }
          ),
     }),
 };

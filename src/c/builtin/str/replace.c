@@ -47,9 +47,9 @@ OptMapper StrReplaceOpts = {
     .cmd = { &strReplaceCmd },
     .groups = CONST_SLICE(ArgGroups, {
         .head = CONST_SLICE(ArgDsts,
-            { .varLoc = MkLocalVarLoc(0), .fmt=S("str"), .fmtCmd = STR_FMT },
-            { .varLoc = MkLocalVarLoc(1), .fmt=S("str"), .fmtCmd = STR_FMT },
-            { .varLoc = MkLocalVarLoc(2), .fmt=S("str"), .fmtCmd = STR_FMT }
+            { .varLoc = MkLocalVarLoc(0), .fmt=S("str"), .fmtCmd = STR_FMT, .name = S("old") },
+            { .varLoc = MkLocalVarLoc(1), .fmt=S("str"), .fmtCmd = STR_FMT, .name = S("new") },
+            { .varLoc = MkLocalVarLoc(2), .fmt=S("str"), .fmtCmd = STR_FMT, .name = S("str") },
          ),
     }),
 };

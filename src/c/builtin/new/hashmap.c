@@ -3,6 +3,7 @@
 
 #include "core/reflection.h"
 
+#include "richtext/doc.h"
 #include "vm/command.h"
 
 #include "builtin/formatters.h"

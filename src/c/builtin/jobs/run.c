@@ -6,6 +6,7 @@
 #include "core/sync.h"
 
 #include "vm/command.h"
+#include "richtext/doc.h"
 
 #include "builtin/formatters.h"
 
@@ -262,9 +263,17 @@ IMPLEMENT_CUSTOM(Cmd, jobsRunCmd, Empty)
     .Run = jobsRun,
 END_IMPLEMENT
 
+#define DSC \
+    "This command takes functions from the input stream and executes them in parallel. " \
+    "Result of each job (the output stream) is collected in a list and returned when the job is completed. " \
+    "Result lists order matches the incoming job order, i.e. if the second job completes before the first job, then the output of the second job will be delayed until the first one is done.\n\n" \
+    "If any of the jobs has an error, all other jobs are cancelled and the error is propagated upwards. The error stream is not captured and all jobs share it.\n\n" \
+    "The maximal level of parallelism is currently hardcoded to 8.\n"
+
 OptMapper JobsRunOpts = {
     .name = S("jobs run"),
     .summary = S("run provided commands in parallel"),
+    .description = MkIface(StrDoc, &S(DSC)),
     .frame = { 0, 0 },
     .cmd = { &jobsRunCmd },
 };

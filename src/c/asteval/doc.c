@@ -51,7 +51,7 @@ static Str argType(NodeExpr expr) {
         }
         return expr.convert->fmt;
     }
-    return S("str");
+    return EmptyStr;
 }
 
 static Str argName(NodeExpr expr) {
@@ -101,11 +101,9 @@ static Error funcSynopsisInner(void *self, RichBlock b) {
             }
             Str type = argType(arg->var);
             if (type.len > 0) {
-                TRY(RichPrint(b, S("<("), ITALIC, type, S(")")));
-            } else {
-                TRY(RichPrint(b, S("<")));
+                TRY(RichPrint(b, S("("), ITALIC, type, S(")")));
             }
-            TRY(RichPrint(b, argName(arg->var), S(">")));
+            TRY(RichPrint(b, UNDERLINE, argName(arg->var)));
             if (arg->optional) {
                 TRY(RichPrint(b, STICKY, S("]")));
             } else if (arg->var.type == NExpand) {
@@ -162,7 +160,7 @@ static Error funcOptions(void *self, RichBlock b) {
         }
     }
     QSORT(lens, i32Cmp, NULL);
-    i32 targetWidth = lens.a[lens.len * 8 / 10];
+    i32 targetWidth = lens.a[lens.len * 8 / 10] + 4;
 
     i32 indent = 4;
     for (i32 i = 0; i < f->opts.len; i++) {

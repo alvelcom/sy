@@ -28,8 +28,8 @@ OptMapper StrHasPrefixOpts = {
     .cmd = { &strHasPrefixCmd },
     .groups = CONST_SLICE(ArgGroups, {
         .head = CONST_SLICE(ArgDsts,
-            { .varLoc = MkLocalVarLoc(0), .fmt=S("str"), .fmtCmd = STR_FMT },
-            { .varLoc = MkLocalVarLoc(1), .fmt=S("str"), .fmtCmd = STR_FMT }
+            { .varLoc = MkLocalVarLoc(0), .fmt=S("str"), .fmtCmd = STR_FMT, .name = S("prefix") },
+            { .varLoc = MkLocalVarLoc(1), .fmt=S("str"), .fmtCmd = STR_FMT, .name = S("str") }
          ),
     }),
 };

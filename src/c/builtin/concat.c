@@ -40,12 +40,12 @@ END_IMPLEMENT
 
 OptMapper ConcatOpts = {
     .name = S("concat"),
-    .summary = S("join strings, optionally with delimiter"),
+    .summary = S("join strings, optionally with a delimiter"),
     .frame = { 1, 0 },
     .cmd = { &concatCmd },
     .groups = CONST_SLICE(ArgGroups, {
         .optional = CONST_SLICE(ArgDsts,
-            { .varLoc = MkLocalVarLoc(0), .fmt=S("str"), .fmtCmd = STR_FMT }
+            { .varLoc = MkLocalVarLoc(0), .fmt=S("str"), .fmtCmd = STR_FMT, .name = S("sep") }
          ),
     }),
 };

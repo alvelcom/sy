@@ -201,7 +201,7 @@ static Error routerHelpSubcommands(void *self, RichBlock b) {
         if (sub->skip) {
             continue;
         }
-        maxLen = MAX((isize)maxLen, sub->name.len);
+        maxLen = MAX((isize)maxLen, StrMonoWidth(sub->name));
     }
 
     Str fallback = S("<fallback>");

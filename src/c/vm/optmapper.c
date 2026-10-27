@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2024-2026 Pavel Khusainov
 
+#include "core/unicode.h"
+
 #include "richtext/doc.h"
 #include "vm/command.h"
 #include "vm/type_error.h"
@@ -306,6 +308,125 @@ static Error funcName(void *self, RichBlock b) {
     return RichPrintln(b, om->name, S(" — "), om->summary);
 }
 
+static Error funcArg(ArgDst opt, bool optional, bool expand, RichBlock b) {
+    if (optional) {
+        TRY(RichPrint(b, S("[")));
+    }
+    if (opt.fmt.len > 0) {
+        TRY(RichPrint(b, S("("), ITALIC, opt.fmt, S(")")));
+    }
+    if (opt.name.len > 0) {
+        TRY(RichPrint(b, UNDERLINE, opt.name));
+    } else {
+        TRY(RichPrint(b, UNDERLINE, expand ? S("args") : S("arg")));
+    }
+    if (expand) {
+        TRY(RichPrint(b, S("...")));
+    }
+    if (optional) {
+        TRY(RichPrint(b, S("]")));
+    }
+    RichPrint(b, S(" "));
+    return NoError;
+}
+
+static Error funcArgs(ArgDsts opts, bool optional, RichBlock b) {
+    for (i32 i = 0; i < opts.len; i++) {
+        TRY(funcArg(opts.a[i], optional, false, b));
+    }
+    return NoError;
+}
+
+static Error funcSynopsisInner(void *self, RichBlock b) {
+    OptMapper *om = self;
+
+    for (i32 i = 0; i < om->shortOpts.len; i++) {
+        OptKV opt = om->shortOpts.a[i];
+        TRY(RichPrint(b, S("[-"), STICKY, opt.name));
+        if (opt.dst.fmt.len > 0 && !StrEqual(opt.dst.fmt, S("bool"))) {
+            TRY(RichPrint(b, S(" ("), ITALIC, opt.dst.fmt, S(")] ")));
+        } else {
+            TRY(RichPrint(b, S("] ")));
+        }
+    }
+
+    for (i32 i = 0; i < om->longOpts.len; i++) {
+        OptKV opt = om->longOpts.a[i];
+        TRY(RichPrint(b, S("[--"), opt.name));
+        if (opt.dst.fmt.len > 0 && !StrEqual(opt.dst.fmt, S("bool"))) {
+            TRY(RichPrint(b, S(" ("), ITALIC, opt.dst.fmt, S(")] ")));
+        } else {
+            TRY(RichPrint(b, S("] ")));
+        }
+    }
+
+    for (i32 i = 0; i < om->groups.len; i++) {
+        if (i > 0) {
+            TRY(RichPrint(b, S("-- ")));
+        }
+        TRY(funcArgs(om->groups.a[i].head, false, b));
+        TRY(funcArgs(om->groups.a[i].optional, true, b));
+        if (om->groups.a[i].elipsis.varLoc.tab != NULL) {
+            TRY(funcArg(om->groups.a[i].elipsis, false, true, b));
+        }
+    }
+    
+    return RichPrint(b, S("\n"));
+}
+
+static Error funcSynopsis(void *self, RichBlock b) {
+    OptMapper *om = self;
+
+    TRY(RichPrint(b, BOLD, om->name, S(" ")));
+
+    i32 indent = 1 + StrMonoWidth(om->name);
+    if (indent > 10) {
+        indent = 4;
+    }
+    Style indented = MkIface(IndentStyle, &indent);
+    return DumpInRichBlock(b, indented, MkFunc(Doc, funcSynopsisInner, om));
+}
+
+static Error funcOption(Str type, OptKV opt, isize maxLen, RichBlock b) {
+    TRY(RichPrint(
+            b,
+            BOLD, type,
+            BOLD, STICKY,
+            opt.name,
+            F(.width = maxLen - StrMonoWidth(opt.name) - type.len), EmptyStr
+    ));
+    if (opt.dst.fmt.len > 0) {
+        TRY(RichPrint(b, S("("), ITALIC, opt.dst.fmt, S(") ")));
+    }
+    if (opt.dst.summary.len > 0) {
+        i32 indent = 4;
+        Style indented = MkIface(IndentStyle, &indent);
+        TRY(DumpInRichBlock(b, indented, MkIface(StrDoc, &opt.dst.summary)));
+    }
+    return RichPrint(b, S("\n"));
+}
+
+static Error funcOptions(void *self, RichBlock b) {
+    OptMapper *om = self;
+
+    isize maxLen = 2;
+    for (i32 i = 0; i < om->longOpts.len; i++) {
+        maxLen = MAX(maxLen, 2 + StrMonoWidth(om->longOpts.a[i].name));
+    }
+
+    maxLen += 4;
+
+    for (i32 i = 0; i < om->shortOpts.len; i++) {
+        TRY(funcOption(S("-"), om->shortOpts.a[i], maxLen, b));
+    }
+
+    for (i32 i = 0; i < om->longOpts.len; i++) {
+        TRY(funcOption(S("--"), om->longOpts.a[i], maxLen, b));
+    }
+
+    return NoError;
+}
+
 static Error help(void *self, RichBlock b) {
     OptMapper *om = self;
 
@@ -315,9 +436,11 @@ static Error help(void *self, RichBlock b) {
     TRY(RichPrintln(b, BOLD, S("NAME")));
     TRY(DumpInRichBlock(b, indented, MkFunc(Doc, funcName, om)));
 
+    TRY(RichPrintln(b, BOLD, S("\nSYNOPSIS")));
     if (om->synopsis.tab) {
-        TRY(RichPrintln(b, BOLD, S("\nSYNOPSIS")));
         TRY(DumpInRichBlock(b, indented, om->synopsis));
+    } else {
+        TRY(DumpInRichBlock(b, indented, MkFunc(Doc, funcSynopsis, om)));
     }
     if (om->description.tab) {
         TRY(RichPrintln(b, BOLD, S("\nDESCRIPTION")));
@@ -326,6 +449,9 @@ static Error help(void *self, RichBlock b) {
     if (om->options.tab) {
         TRY(RichPrintln(b, BOLD, S("\nOPTIONS")));
         TRY(DumpInRichBlock(b, indented, om->options));
+    } else if (om->longOpts.len + om->shortOpts.len > 0) {
+        TRY(RichPrintln(b, BOLD, S("\nOPTIONS")));
+        TRY(DumpInRichBlock(b, indented, MkFunc(Doc, funcOptions, om)));
     }
     return NoError;
 }
