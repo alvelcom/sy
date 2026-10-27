@@ -45,26 +45,12 @@ struct pass {
 static inline void errorf(
     struct pass *ctx, SourceRange range, const char *restrict fmt, ...
 ) {
-    isize hdr = sizeof(struct SourceError);
-    assert(hdr < 128);
-    Bytes buf = { aligned_alloc(16, 128), hdr, 128 };
-
     va_list ap;
     va_start(ap, fmt);
-    FVPrintf(MkIface(BytesWriter, &buf), fmt, ap);
+    struct SourceError *err = MkSourceError(range, fmt, ap);
     va_end(ap);
 
-    struct {
-        struct SourceError se;
-        char buf[];
-    } *err = (void *)buf.a;
-
-    assert(range.begin < range.end);
-    err->se = (struct SourceError){
-        .range = range,
-        .msg = (Str){ err->buf, buf.len - hdr },
-    };
-    APPEND(*ctx->errs, &err->se);
+    APPEND(*ctx->errs, err);
 }
 
 static SourceRange fnRange(FuncDef *fn) {
