@@ -34,9 +34,7 @@ OptMapper BreakOpts = {
     .summary = S("break a loop"),
     .frame = { 1, 0 },
     .cmd = { &breakCmd },
-    .groups = CONST_SLICE(ArgGroups, {
-        .optional = CONST_SLICE(ArgDsts,
-            { .varLoc = MkLocalVarLoc(0), .fmt=S("int"), .fmtCmd = INT_FMT }
-         ),
-    }),
+    .optional = CONST_SLICE(ArgDsts,
+        { .varLoc = MkLocalVarLoc(0), .fmt=S("int"), .fmtCmd = INT_FMT }
+     ),
 };

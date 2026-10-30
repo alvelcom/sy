@@ -408,7 +408,7 @@ DEFINE_SLICE(charPtr, charPtrs);
     usize cap = MAX(1, cap_);                                   \
     usize len = (len_);                                         \
     SliceItem_##slice *ptr;                                     \
-    constexpr usize align = alignof(*ptr) < 16 ? 16 : alignof(*ptr); \
+    constexpr usize align = alignof(typeof(*ptr)) < 16 ? 16 : alignof(typeof(*ptr)); \
     usize size = ROUNDUP(align, cap * sizeof(*ptr));            \
     ptr = aligned_alloc(align, size);                           \
     assert(ptr != NULL);                                        \

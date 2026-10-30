@@ -57,9 +57,7 @@ OptMapper OSStatOpts = {
     .summary = S("file status info"),
     .frame = { 1, 0 },
     .cmd = { &osStatCmd },
-    .groups = CONST_SLICE(ArgGroups, {
-        .head = CONST_SLICE(ArgDsts,
-            { .varLoc = MkLocalVarLoc(0), .name = S("filename") }
-         ),
-    }),
+    .head = CONST_SLICE(ArgDsts,
+        { .varLoc = MkLocalVarLoc(0), .name = S("filename") }
+     ),
 };

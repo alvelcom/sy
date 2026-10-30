@@ -26,9 +26,7 @@ OptMapper SinceOpts = {
     .summary = S("time elapsed since arg"),
     .frame = { 1, 0 },
     .cmd = { &sinceCmd },
-    .groups = CONST_SLICE(ArgGroups, {
-        .head = CONST_SLICE(ArgDsts,
-            { .varLoc = MkLocalVarLoc(0), .fmt = S("time"), .fmtCmd = TIME_FMT }
-         ),
-    }),
+    .head = CONST_SLICE(ArgDsts,
+        { .varLoc = MkLocalVarLoc(0), .fmt = S("time"), .fmtCmd = TIME_FMT }
+     ),
 };

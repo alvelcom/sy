@@ -36,19 +36,18 @@ IMPLEMENT_CUSTOM(Cmd, newHashMapCmd, Empty)
     .Run = newHashMapRun
 END_IMPLEMENT
 
+#define DSC \
+    "The standard map keeps the order in which keys are inserted, this one doesn't. " \
+    "Both maps have the same underlying implementation, the only difference is that the ordered one requires a bit of extra space for order keeping.\n"
+
 OptMapper NewHashMapOpts = {
     .name = S("new hashmap"),
     .frame = { 1, 0 },
     .cmd = { &newHashMapCmd },
-    .shortOpts = CONST_SLICE(OptKVs, {
-        .name = S("c"),
-        .dst.fmt = S("int"),
-        .dst.fmtCmd = INT_FMT,
-        .dst.varLoc = MkLocalVarLoc(0),
-        .dst.summary = S("allocate enough space to hold this many items")
-    }),
+    .summary = S("fast unordered hashmap"),
+    .description = MkIfaceUnqual(StrDoc, &S(DSC)),
     .longOpts = CONST_SLICE(OptKVs, {
-        .name = S("capacity"),
+        .name = S("cap"),
         .dst.fmt = S("int"),
         .dst.fmtCmd = INT_FMT,
         .dst.varLoc = MkLocalVarLoc(0),

@@ -83,7 +83,7 @@ StoredTag VStoredTag(Value v) {
     case VTRef:
         return v.hdr.stag;
 
-    case VTStr: 
+    case VTStr:
         return STPlain;
 
     case VTList:
@@ -552,7 +552,7 @@ Error VStrPretty(Value in, RichBlock b) {
             begin++;
         }
     }
-    
+
     return RichPrint(b, NO_WRAP, STICKY, "\"");
 }
 
@@ -604,7 +604,7 @@ Error VStrToJSON(Value in, Writer w) {
         w.self->len += s.len + 2;
         return NoError;
     }
-    
+
     return UNTIL_ERROR(
         FPutLit("\"", w),
         EscapeBytes(StrToBytes(s), w),
@@ -635,7 +635,7 @@ Error VTermWrite(Value in, Writer w) {
     if (VIsSingleLineStr(in)) {
         Str s = VStrRef(&in);
         return FPuts(s, w);
-    } 
+    }
     return VTypeTab(in)->Format(in, F(), w);
 }
 
@@ -663,7 +663,7 @@ static bool isPlainArg(Str in) {
     }
 
     isize pos = 0;
-    rune r = StrNextRune(in, &pos);   
+    rune r = StrNextRune(in, &pos);
     if (r == '-' && pos < in.len) {
         r = StrNextRune(in, &pos);
     }
@@ -893,7 +893,7 @@ Value MkStrFromOffsetBytes(Bytes b, i32 begin, i32 end) {
     assert(0 <= begin);
     assert(begin <= end);
     assert(end <= b.len - ValueSize);
-    
+
     Stored *s = (void *)b.a;
 
     /*
@@ -1032,6 +1032,20 @@ isize ExValuesLen(ExValues ex) {
     return total;
 }
 
+bool ExValuesIsEmpty(ExValues ex) {
+    for (i32 i = 0; i < ex.len; i++) {
+        if (VType(ex.a[i].v) != VExpand) {
+            return false;
+        }
+        i++;
+        assert(i < ex.len);
+        if (VLen(ex.a[i].v) > 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool ExIterIsValid(ExValues ex, ExIter it) {
     return it.pos >= 0 && it.pos < ex.len;
 }
@@ -1099,6 +1113,12 @@ ExIter ExIterLast(ExValues ex) {
 ExIter ExIterRBegin(ExValues ex) {
     ExIter it = { ex.len - 1, 0 };
     exIterNormalize(ex, &it, false, true);
+    return it;
+}
+
+ExIter ExIterRLast(ExValues ex) {
+    ExIter it = { 0, INT32_MAX };
+    exIterNormalize(ex, &it, true, false);
     return it;
 }
 
@@ -1297,12 +1317,31 @@ void ExValuesAppend(Zone *z, Values *list, CONSUME ExValues src) {
     }
 }
 
+Value ExIterRPeek(ExValues ex) {
+    if (ex.len == 0) {
+        return (Value){ .type = VEnd };
+    }
+
+    MemValue *m = exIterGetExpanded(ex, ex.len - 2);
+    if (!m) {
+        return MBorrow(&LAST(ex));
+    }
+
+    isize len = VLen(m->v);
+    if (len == 0) {
+        ex.len -= 2;
+        return ExIterRPeek(ex);
+    }
+
+    return VIndex(MBorrow(m), MkInt(0));
+}
+
 Value ExIterRPop(ExValues *ex) {
     if (ex->len == 0) {
         return (Value){ .type = VEnd };
     }
 
-    MemValue *m = exIterGetExpanded(*ex, ex->len - 2); 
+    MemValue *m = exIterGetExpanded(*ex, ex->len - 2);
     if (!m) {
         Value out = MTake(&LAST(*ex));
         ex->len--;

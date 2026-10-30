@@ -542,9 +542,10 @@ static void option(
     }
 }
 
-static ArgGroup argGroup(NodeArgGroup *in, struct pass *ctx) {
-    ArgGroup out = {};
-
+static void arguments(
+    NodeArgGroup *in, struct pass *ctx,
+    ArgDsts *head, ArgDsts *optional, ArgDst *elipsis
+) {
     bool elipsisAlreadyFound = false;
     for (i32 j = 0; j < in->args.len; j++) {
         NodeArg *arg = in->args.a[j];
@@ -564,13 +565,13 @@ static ArgGroup argGroup(NodeArgGroup *in, struct pass *ctx) {
                     "can't have two arguments with elipsis in the same group"
                 );
             }
-            out.elipsis = argument;
+            *elipsis = argument;
             elipsisAlreadyFound = true;
         } else if (!elipsisAlreadyFound) {
             if (arg->optional) {
-                APPEND_ARENA(ctx->arena, out.optional, argument);
+                APPEND_ARENA(ctx->arena, *optional, argument);
             } else {
-                APPEND_ARENA(ctx->arena, out.head, argument);
+                APPEND_ARENA(ctx->arena, *head, argument);
             }
         } else {
             errorf(
@@ -579,8 +580,6 @@ static ArgGroup argGroup(NodeArgGroup *in, struct pass *ctx) {
             );
         }
     }
-
-    return out;
 }
 
 static void func(NodeFunc *f, struct pass *ctx) {
@@ -1105,15 +1104,9 @@ void pass1ScopeB(struct pass *ctx, Scope *s) {
         struct pass funcCtx = *ctx;
         funcCtx.scope = &sf->scope;
 
-        ArgGroups args = ARENA_MAKE_SLICE(
-            ctx->arena, ArgGroups, f->groups.len, f->groups.len
-        );
         OptKVs shortOpts = {}, longOpts = {};
         for (i32 i = 0; i < f->opts.len; i++) {
             option(f->opts.a[i], &funcCtx, &shortOpts, &longOpts);
-        }
-        for (i32 i = 0; i < f->groups.len; i++) {
-            args.a[i] = argGroup(f->groups.a[i], &funcCtx);
         }
 
         ARENA_NEW(ctx->arena, OptMapper, opt) {
@@ -1123,8 +1116,8 @@ void pass1ScopeB(struct pass *ctx, Scope *s) {
             .cmd = MkIface(NodeCmdCmd, &sf->func->body),
             .shortOpts = shortOpts,
             .longOpts = longOpts,
-            .groups = args,
         };
+        arguments(f->groups.a[0], &funcCtx, &opt->head, &opt->optional, &opt->elipsis);
         ARENA_NEW(ctx->arena, FuncHelp, funcHelp) {
             .name = sf->fullName,
             .func = sf->func,
@@ -1468,8 +1461,10 @@ static Cmd narrowCmdRouterCall(
 
 static Interface callCmdRouter(struct pass *ctx, FuncCall *sc) {
     if (sc->args.len == 0) {
-        errorf(ctx, sc->exec->base.range, "no command specified");
-        return (Interface){};
+        if (sc->modArgs.len != 1 || !StrEqual(sc->modArgs.a[0], S("help"))) {
+            errorf(ctx, sc->exec->base.range, "no command specified");
+            return (Interface){};
+        }
     }
 
     Cmd cmd = {};
@@ -1498,7 +1493,10 @@ static Interface callCmdRouter(struct pass *ctx, FuncCall *sc) {
         }
     }
 
-    SourceRange range = exprRange(sc->args);
+    SourceRange range = sc->args.len > 0 ? exprRange(sc->args) : sc->exec->base.range;
+    if (sc->args.len == 0) {
+        cmd = MkIface(CmdRouterCmd, &Builtins);
+    }
     ARENA_NEW(ctx->arena, CmdRunner, cr) {
         .exprs = exprs,
         .elipsis = elipsis,
@@ -1590,16 +1588,14 @@ static void pass2Arguments(struct pass *ctx, SourceRange range, OptMapper *om) {
     for (i32 i = 0; i < om->longOpts.len; i++) {
         pass2ArgDst(ctx, range, &om->longOpts.a[i].dst);
     }
-    for (i32 i = 0; i < om->groups.len; i++) {
-        ArgGroup *grp = &om->groups.a[i];
-        for (i32 j = 0; j < grp->head.len; j++) {
-            pass2ArgDst(ctx, range, &grp->head.a[j]);
-        }
-        for (i32 j = 0; j < grp->optional.len; j++) {
-            pass2ArgDst(ctx, range, &grp->optional.a[j]);
-        }
-        pass2ArgDst(ctx, range, &grp->elipsis);
+
+    for (i32 i = 0; i < om->head.len; i++) {
+        pass2ArgDst(ctx, range, &om->head.a[i]);
     }
+    for (i32 i = 0; i < om->optional.len; i++) {
+        pass2ArgDst(ctx, range, &om->optional.a[i]);
+    }
+    pass2ArgDst(ctx, range, &om->elipsis);
 }
 
 static void pass2Scope(struct pass *ctx, Scope *s) {

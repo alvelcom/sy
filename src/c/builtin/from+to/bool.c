@@ -20,7 +20,7 @@ static Error fromRunStack(void *, VM *vm, i32 inLen) {
             VRelease(v);
             VMArgsRestore(vm);
             return Errorf(
-                "bool", "expected either \"true\" or \"false\", but got %+q",
+                "bool", "expected either \"true\" or \"false\", but got %s",
                 StrInplaceCut(s, 40)
             );
         }
@@ -53,7 +53,7 @@ static Error toRunStack(void *, VM *vm, i32 inLen) {
             VRelease(v);
             VMArgsRestore(vm);
             return Errorf(
-                "bool", "expected either \"true\" or \"false\", but got %+q",
+                "bool", "expected either \"true\" or \"false\", but got %q",
                 StrInplaceCut(s, 40)
             );
         }

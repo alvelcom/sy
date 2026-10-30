@@ -458,6 +458,7 @@ typedef struct {
 ExIter ExIterBegin(ExValues ex);
 ExIter ExIterLast(ExValues ex);
 ExIter ExIterRBegin(ExValues ex);
+ExIter ExIterRLast(ExValues ex);
 i8     ExIterCmp(ExIter a, ExIter b);
 bool   ExIterIsValid(ExValues ex, ExIter it);
 bool   ExIterRNext(ExValues ex, ExIter *it);
@@ -468,7 +469,9 @@ Value  ExIterTake(ExValues ex,   ExIter it);
 Value  ExIterListTake(Zone *z, ExValues ex, ExIter begin, ExIter last);
 Value  ExIterRListTake(Zone *z, ExValues ex, ExIter begin, ExIter last);
 Value  ExIterRPop(ExValues *ex);
-isize ExValuesLen(ExValues ex);
+Value  ExIterRPeek(ExValues ex);
+isize  ExValuesLen(ExValues ex);
+bool   ExValuesIsEmpty(ExValues ex);
 
 DEFINE_SLICE(ValueTypeTab, ValueTypeTabs);
 extern const ValueTypeTabs BuiltinValueTypes;

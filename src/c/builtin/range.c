@@ -88,13 +88,11 @@ OptMapper RangeOpts = {
     .summary = S("go through all numbers in a range"),
     .frame = { 3, 0 },
     .cmd = { &rangeCmd },
-    .groups = CONST_SLICE(ArgGroups, {
-        .head = CONST_SLICE(ArgDsts,
-            { .varLoc = MkLocalVarLoc(0), .fmt = S("int"), .fmtCmd = INT_FMT }
-         ),
-        .optional = CONST_SLICE(ArgDsts,
-            { .varLoc = MkLocalVarLoc(1), .fmt = S("int"), .fmtCmd = INT_FMT },
-            { .varLoc = MkLocalVarLoc(2), .fmt = S("int"), .fmtCmd = INT_FMT }
-        ),
-    }),
+    .head = CONST_SLICE(ArgDsts,
+        { .varLoc = MkLocalVarLoc(0), .fmt = S("int"), .fmtCmd = INT_FMT }
+     ),
+    .optional = CONST_SLICE(ArgDsts,
+        { .varLoc = MkLocalVarLoc(1), .fmt = S("int"), .fmtCmd = INT_FMT },
+        { .varLoc = MkLocalVarLoc(2), .fmt = S("int"), .fmtCmd = INT_FMT }
+    ),
 };

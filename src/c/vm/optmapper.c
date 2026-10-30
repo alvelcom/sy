@@ -7,23 +7,23 @@
 #include "vm/command.h"
 #include "vm/type_error.h"
 
-#define ERRORF(msg, ...) MkVMErrorf(vm, "%s: " msg, commandName, ##__VA_ARGS__)
+#define ERRORF(commandName, msg, ...) MkVMErrorf(vm, "%s: " msg, commandName, ##__VA_ARGS__)
 
 static const Str _showHelp = S("show help");
 #define ErrShowHelp MkStaticError(_showHelp)
 
-static Error set(VM *vm, Str commandName, ArgDst *dst, CONSUME Value v) {
+static Error set(VM *vm, Str commandName, Str argName, ArgDst *dst, CONSUME Value v) {
     if (dst->fmtCmd.tab) {
         VMArgsSave(vm, 1);
 
         vm->argstack.a[0].v = v;
         Error err = ICALL(dst->fmtCmd, From, vm, 1);
         if (err.tab) {
-            if (dst->name.len == 0) {
+            if (argName.len == 0) {
                 return err;
             }
             defer { FREE(err); }
-            return ERRORF("bad %s argument: %w", dst->name, err);
+            return ERRORF(commandName, "bad %s argument: %w", argName, err);
         }
         v = MTake(&vm->argstack.a[0]);
         VMArgsRestore(vm);
@@ -34,14 +34,18 @@ static Error set(VM *vm, Str commandName, ArgDst *dst, CONSUME Value v) {
     return NoError;
 }
 
-static Error append(VM *vm, Str commandName, ArgDst *dst, CONSUME Value v) {
+static Error append(VM *vm, Str commandName, Str argName, ArgDst *dst, CONSUME Value v) {
     if (dst->fmtCmd.tab) {
         VMArgsSave(vm, 1);
 
         vm->argstack.a[0].v = v;
         Error err = ICALL(dst->fmtCmd, From, vm, 1);
         if (err.tab) {
-            return err;
+            if (argName.len == 0) {
+                return err;
+            }
+            defer { FREE(err); }
+            return ERRORF(commandName, "bad %s argument: %w", argName, err);
         }
         v = MTake(&vm->argstack.a[0]);
         VMArgsRestore(vm);
@@ -72,176 +76,108 @@ static OptKV *findOptArg(OptMapper *om, Str key) {
     return NULL;
 }
 
-static Error handleGroup(
-    VM *vm, Str commandName,
-    OptMapper *om, ArgGroup *ag, bool lastGroup,
-    ExValues args, ExIter *pos
-) {
-    bool hasElipsis = ag && ag->elipsis.varLoc.tab != NULL;
-    i32 dashes = 0;
-    i32 count = 0;
+static Error consumeOptions(OptMapper *om, VM *vm, i32 inLen) {
+    for (;;) {
+        Value cur = VMArgsPeek(vm, inLen);
+        if (!VIsStr(cur)) {
+            return NoError;
+        }
+        Str s = VStrRef(&cur);
+        if (s.len == 0 || s.a[0] != '-') {
+            return NoError;
+        }
+        if (StrEqual(s, S("--"))) {
+            VRelease(VMArgsPop(vm, inLen));
+            return NoError;
+        }
 
-    for (; ExIterIsValid(args, *pos); ExIterRNext(args, pos)) {
-        Value cur = ExIterTake(args, *pos);
-        if (VEqualStr(cur, S("--"))) {
-            
-            // Dash separator (--) handling
+        cur = VMArgsPop(vm, inLen);
+        Value2 split = VCompoundSplitOption(vm->zone, cur);
+        defer { VRelease(split._1);}
 
-            if (!ag) {
-                return ERRORF(
-                    "unexpected '--' in a command that takes no positional arguments"
-                );
+        Str name = VStrRef(&split._1);
+        OptKV *kv = findOptArg(om, name);
+        if (!kv) {
+            VRelease(split._2);
+            if (StrEqual(name, S("--help")) || StrEqual(name, S("-h"))) {
+                return ErrShowHelp;
             }
-
-            dashes++;
-            if (!lastGroup && dashes == 1) {
-                VRelease(cur);
-                om = NULL; // stop processing options
-                continue;
-            } else if (!lastGroup && dashes == 2) {
-                // second dashes means the group has ended
-                VRelease(cur);
-                break;
+            return ERRORF(om->name, "unknown option %q", name);
+        }
+        if (VZero(split._2)) {
+            if (kv->isBool) {
+                split._2 = MkBool(true);
             } else {
-                // this is the last group and all dashes are threated as
-                // positional args.
-
-                // fallthrough
-            }
-        } else if (om != NULL && VHasPrefixStr(cur, S("-"))) {
-
-            // Option handling
-
-            if (VHasPrefixStr(cur, S("--"))) {
-            }
-            Value2 split = VCompoundSplitOption(vm->zone, cur);
-            defer { VRelease(split._1);}
-
-            Str name = VStrRef(&split._1);
-            OptKV *kv = findOptArg(om, name);
-            if (!kv) {
-                VRelease(split._2);
-                if (StrEqual(name, S("--help")) || StrEqual(name, S("-h"))) {
-                    return ErrShowHelp;
-                }
-                return ERRORF("option %+s is not found", name);
-            }
-            if (VZero(split._2)) {
-                if (kv->isBool) {
-                    split._2 = MkBool(true);
-                } else {
-                    if (!ExIterRNext(args, pos)) {
-                        return ERRORF("option %+s expects a parameter", name);
-                    }
-                    split._2 = ExIterTake(args, *pos);
+                split._2 = VMArgsPop(vm, inLen);
+                if (VType(split._2) == VEnd) {
+                    return ERRORF(om->name, "option %+s expects a parameter", name);
                 }
             }
-                
-            Error err = set(vm, commandName, &kv->dst, split._2);
-            if (err.tab) {
-                defer { FREE(err); }
-                return ERRORF("bad value for %s: %w", name, err);
-            }
-            continue;
-        } 
-
-        if (ag == NULL) {
-            defer { VRelease(cur); }
-            return ERRORF(
-                "command expects no arguments, but %v was given",
-                MkIface(ValueTI, &cur)
-            );
         }
 
-        // Positional arguments handling
-        ArgDst *dst = NULL;
-        bool useAppend = false;
-        if (count < ag->head.len) {
-            dst = &IDX(ag->head, count);
-        } else if (count - ag->head.len < ag->optional.len) {
-            dst = &IDX(ag->optional, count - ag->head.len); 
-        } else if (hasElipsis) {
-            dst = &ag->elipsis;
-            useAppend = true;
-        } else {
-            VRelease(cur);
-            return ERRORF(
-                "too many arguments: got %d, but expected %s %d",
-                count + 1,
-                ag->optional.len ? S("at most") : S("exactly"),
-                ag->head.len + ag->optional.len
-            );
-        }
-        Error err = (useAppend ? append : set)(vm, commandName, dst, cur);
-        if (err.tab) {
-            return err;
-        }
-        count++;
+        TRY(set(vm, om->name, name, &kv->dst, split._2));
     }
-
-    if (ag && count < ag->head.len) {
-        return ERRORF(
-            "got %d arguments, but there should be %s %d",
-            count,
-            ag->optional.len || hasElipsis ? S("at least") : S("exactly"),
-            ag->head.len
-        );
-    }
-
-    return NoError;
+    Panicf("not reachable");
 }
 
-Error OptMapperProcess(OptMapper *om, VM *vm, ExValues args) {
-    Str commandName = om->name;
-    ExIter pos = ExIterRBegin(args);
+static Error consumeArgs(OptMapper *om, VM *vm, i32 inLen) {
+    for (i32 i = 0; i < om->head.len; i++) {
+        Value arg = VMArgsPop(vm, inLen);
+        if (VType(arg) == VEnd) {
+            return ERRORF(
+                om->name, "no enough arguments provided: only %d out of %d",
+                i, om->head.len
+            );
+        }
+        TRY(set(vm, om->name, om->head.a[i].name, &om->head.a[i], arg));
+    }
+    for (i32 i = 0; i < om->optional.len; i++) {
+        Value arg = VMArgsPop(vm, inLen);
+        if (VType(arg) == VEnd) {
+            return NoError;
+        }
+        TRY(set(vm, om->name, om->optional.a[i].name, &om->optional.a[i], arg));
+    }
+    if (om->leaveElipsis || ExValuesIsEmpty(vm->argstack)) {
+        return NoError;
+    }
 
-    i32 i = 0;
+    if (om->elipsis.varLoc.tab == NULL) {
+        return ERRORF(om->name, "too many arguments provided");
+    }
+
+    if (om->elipsis.fmtCmd.tab != NULL) {
+        for (;;) {
+            Value next = VMArgsPop(vm, inLen);
+            if (VType(next) == VEnd) {
+                return NoError;
+            }
+            TRY(append(vm, om->name, om->elipsis.name, &om->elipsis, next));
+        }
+        Panicf("not reachable");
+    }
+
+    Value elipsis = ExIterRListTake(
+        vm->zone, vm->argstack,
+        ExIterRBegin(vm->argstack), ExIterRLast(vm->argstack)
+    );
+    MCleanAll(E2Ms(SHIFT(vm->argstack, inLen)));
+    vm->argstack.len = inLen;
+    return set(vm, om->name, om->elipsis.name, &om->elipsis, elipsis);
+}
+
+Error OptMapperProcess(OptMapper *om, VM *vm, i32 inLen) {
     if (om->shortOpts.len + om->longOpts.len > 0) {
-        bool last = om->groups.len <= 1;
-        ArgGroup *ag = om->groups.len == 0 ? NULL : &om->groups.a[0];
-        Error err = handleGroup(vm, om->name, om, ag, last, args, &pos);
+        Error err = consumeOptions(om, vm, inLen);
         if (err.tab) {
             if (ErrEq(err, ErrShowHelp)) {
                 TRY(SinkPutDoc(&vm->out, MkIface(OptMapperDoc, om)));
             }
             return err;
         }
-
-        i = 1;
-    } else if (ExIterIsValid(args, pos)) {
-        Value v = ExIterBorrow(args, pos);
-        if (VIsStr(v) && (
-            VStrEqual(v, MkIStrLit("--help")) || VStrEqual(v, MkIStrLit("-h"))
-        )) {
-            TRY(SinkPutDoc(&vm->out, MkIface(OptMapperDoc, om)));
-            return ErrShowHelp;
-        }
     }
 
-    for (; i < om->groups.len; i++) {
-        bool last = i == om->groups.len - 1;
-        Error err = handleGroup(vm, om->name, NULL, &IDX(om->groups, i), last, args, &pos);
-        if (err.tab) {
-            return err;
-        }
-
-        if (!last && !ExIterIsValid(args, pos)) {
-            return ERRORF(
-                "only %d out of %d argument groups are present",
-                i + 1, om->groups.len
-            );
-        }  
-    }
-
-    if (ExIterIsValid(args, pos)) {
-        Value v = ExIterBorrow(args, pos);
-        return ERRORF(
-            "got an unexpected argument: %v",
-            MkIface(ValueTI, &v)
-        );
-    }
-
-    return NoError;
+    return consumeArgs(om, vm, inLen);
 }
 
 static Error optMapperRun(void *self, VM *vm) {
@@ -251,8 +187,10 @@ static Error optMapperRun(void *self, VM *vm) {
         VMEnterFrame(vm, om->frame);
     }
 
-    Error err = OptMapperProcess(om, vm, vm->argstack);
-    VMArgsRestore(vm);
+    Error err = OptMapperProcess(om, vm, 0);
+    if (err.tab || !om->leaveElipsis) {
+        VMArgsRestore(vm);
+    }
     if (err.tab) {
         if (om->frame.stackSize >= 0) {
             VMLeave(vm);
@@ -268,23 +206,20 @@ static Error optMapperRunStack(void *self, VM *vm, i32 inLen) {
 
     VMEnterFrame(vm, om->frame);
 
-    Error err = OptMapperProcess(
-        om, vm, SUBSLICE(vm->argstack, inLen, vm->argstack.len)
-    );
+    Error err = OptMapperProcess(om, vm, inLen);
     if (err.tab) {
         VMArgsRestore(vm);
         VMLeave(vm);
         return ErrSkip(err, ErrShowHelp);
     }
 
-    vm->argstack.len = inLen;
     RETURN_TAILCALL(om->cmd, RunStack, vm, inLen);
 }
 
 static Error optMapperClosure(void *self, VM *vm) {
     OptMapper *om = self;
 
-    Error err = OptMapperProcess(om, vm, vm->argstack);
+    Error err = OptMapperProcess(om, vm, 0);
     VMArgsRestore(vm);
 
     if (err.tab) {
@@ -360,17 +295,12 @@ static Error funcSynopsisInner(void *self, RichBlock b) {
         }
     }
 
-    for (i32 i = 0; i < om->groups.len; i++) {
-        if (i > 0) {
-            TRY(RichPrint(b, S("-- ")));
-        }
-        TRY(funcArgs(om->groups.a[i].head, false, b));
-        TRY(funcArgs(om->groups.a[i].optional, true, b));
-        if (om->groups.a[i].elipsis.varLoc.tab != NULL) {
-            TRY(funcArg(om->groups.a[i].elipsis, false, true, b));
-        }
+    TRY(funcArgs(om->head, false, b));
+    TRY(funcArgs(om->optional, true, b));
+    if (om->elipsis.varLoc.tab != NULL) {
+        TRY(funcArg(om->elipsis, false, true, b));
     }
-    
+
     return RichPrint(b, S("\n"));
 }
 
@@ -389,11 +319,11 @@ static Error funcSynopsis(void *self, RichBlock b) {
 
 static Error funcOption(Str type, OptKV opt, isize maxLen, RichBlock b) {
     TRY(RichPrint(
-            b,
-            BOLD, type,
-            BOLD, STICKY,
-            opt.name,
-            F(.width = maxLen - StrMonoWidth(opt.name) - type.len), EmptyStr
+        b,
+        BOLD, type,
+        BOLD, STICKY,
+        opt.name,
+        F(.width = maxLen - StrMonoWidth(opt.name) - type.len), EmptyStr
     ));
     if (opt.dst.fmt.len > 0) {
         TRY(RichPrint(b, S("("), ITALIC, opt.dst.fmt, S(") ")));
@@ -464,14 +394,14 @@ IMPLEMENT_CUSTOM(Cmd, OptMapperCmd, OptMapper)
     .Doc = &OptMapperDoc,
 
     .Run     = optMapperRun,
-    .Summary = summary,   
+    .Summary = summary,
 END_IMPLEMENT
 
 IMPLEMENT_CUSTOM(Cmd, OptMapperCmd_Stack, OptMapper)
     .Doc = &OptMapperDoc,
 
     .Run     = optMapperRun,
-    .Summary = summary,   
+    .Summary = summary,
 END_IMPLEMENT
 
 IMPLEMENT_CUSTOM(Cmd, OptMapperCmd_Both, OptMapper)
@@ -479,12 +409,12 @@ IMPLEMENT_CUSTOM(Cmd, OptMapperCmd_Both, OptMapper)
 
     .Run      = optMapperRun,
     .RunStack = optMapperRunStack,
-    .Summary  = summary,   
+    .Summary  = summary,
 END_IMPLEMENT
 
 IMPLEMENT_CUSTOM(Cmd, OptMapperClosureCmd, OptMapper)
     .Doc = &OptMapperDoc,
 
     .Run     = optMapperClosure,
-    .Summary = summary,   
+    .Summary = summary,
 END_IMPLEMENT

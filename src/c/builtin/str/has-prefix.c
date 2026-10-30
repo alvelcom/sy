@@ -26,10 +26,8 @@ OptMapper StrHasPrefixOpts = {
     .summary = S("whether string begins with the prefix"),
     .frame = { 2, 0 },
     .cmd = { &strHasPrefixCmd },
-    .groups = CONST_SLICE(ArgGroups, {
-        .head = CONST_SLICE(ArgDsts,
-            { .varLoc = MkLocalVarLoc(0), .fmt=S("str"), .fmtCmd = STR_FMT, .name = S("prefix") },
-            { .varLoc = MkLocalVarLoc(1), .fmt=S("str"), .fmtCmd = STR_FMT, .name = S("str") }
-         ),
-    }),
+    .head = CONST_SLICE(ArgDsts,
+        { .varLoc = MkLocalVarLoc(0), .fmt=S("str"), .fmtCmd = STR_FMT, .name = S("prefix") },
+        { .varLoc = MkLocalVarLoc(1), .fmt=S("str"), .fmtCmd = STR_FMT, .name = S("str") }
+     ),
 };

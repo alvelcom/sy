@@ -35,7 +35,7 @@ IMPLEMENT_PROTO(Cmd, TrueCmd,   Empty);
 
 extern CmdRouter FromRouter, ToRouter;
 extern CmdRouter JobsRouter, OSRouter, StrRouter, RuntimeRouter;
-                                    
+
 extern OptMapper BreakOpts;
 extern OptMapper ConcatOpts;
 extern OptMapper ContinueOpts;
@@ -49,10 +49,10 @@ static const CmdName builtinEntries[] = {
     { S("break"),   MkIface(OptMapperCmd, &BreakOpts) },
     { S("concat"),  MkIface(OptMapperCmd, &ConcatOpts) },
     { S("continue"),MkIface(OptMapperCmd, &ContinueOpts) },
-    { S("false"),   MkIface(FalseCmd,     EMPTY) },
+    { S("false"),   MkIface(FalseCmd,     EMPTY), .skip = true },
     { S("from"),    MkIface(CmdRouterCmd, &FromRouter) },
     { S("hash"),    MkIface(HashCmd,      EMPTY) },
-    { S("help"),    MkIface(HelpCmd,      EMPTY) },
+    { S("help"),    MkIface(HelpCmd,      EMPTY), .skip = true },
     { S("jobs"),    MkIface(CmdRouterCmd, &JobsRouter) },
     { S("len"),     MkIface(LenCmd,       EMPTY) },
     { S("list"),    MkIface(ListCmd,      EMPTY) },
@@ -61,7 +61,7 @@ static const CmdName builtinEntries[] = {
     { S("min"),     MkIfaceUnqual(MinMaxCmd, &constFalse) },
     { S("new"),     MkIface(CmdRouterCmd, &newRouter) },
     { S("now"),     MkIface(NowCmd,       EMPTY) },
-    { S("null"),    MkIface(NullCmd,      EMPTY) },
+    { S("null"),    MkIface(NullCmd,      EMPTY), .skip = true },
     { S("os"),      MkIface(CmdRouterCmd, &OSRouter) },
     { S("panic"),   MkIface(PanicCmd,     EMPTY) },
     { S("print"),   MkIface(PrintCmd,     EMPTY) },
@@ -74,9 +74,22 @@ static const CmdName builtinEntries[] = {
     { S("sort"),    MkIface(SortCmd,      EMPTY) },
     { S("system"),  MkIface(SystemCmd,    EMPTY) },
     { S("to"),      MkIface(CmdRouterCmd, &ToRouter) },
-    { S("true"),    MkIface(TrueCmd,      EMPTY) },
+    { S("true"),    MkIface(TrueCmd,      EMPTY), .skip = true },
 };
-CmdRouter Builtins = MK_CMD_ROUTER("", "", builtinEntries, {});
+CmdRouter Builtins = {
+    .name = S("sy"),
+    .summary = S("builtin functions"),
+    .builtin = true,
+    .dontPrefix = true,
+    .cmds = {
+        (CmdName *)builtinEntries,
+        ARRAY_LEN(builtinEntries),
+    },
+    .hashes = ((u32s){
+        (u32[ ARRAY_LEN(builtinEntries) ]){},
+        ARRAY_LEN(builtinEntries)
+    }),
+};
 
 static void __attribute__(( constructor )) init() {
     CmdRouterRehashRecursively(&Builtins);

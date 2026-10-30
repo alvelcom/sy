@@ -34,9 +34,7 @@ OptMapper ContinueOpts = {
     .summary = S("continue a loop"),
     .frame = { 1, 0 },
     .cmd = { &continueCmd },
-    .groups = CONST_SLICE(ArgGroups, {
-        .optional = CONST_SLICE(ArgDsts,
-            { .varLoc = MkLocalVarLoc(0), .fmt=S("int"), .fmtCmd = INT_FMT }
-         ),
-    }),
+    .optional = CONST_SLICE(ArgDsts,
+        { .varLoc = MkLocalVarLoc(0), .fmt=S("int"), .fmtCmd = INT_FMT }
+     ),
 };

@@ -209,15 +209,19 @@ static Error routerHelpSubcommands(void *self, RichBlock b) {
     if (om != NULL) {
         maxLen = MAX((isize)maxLen, fallback.len);
     }
+    maxLen += 4;
 
+    bool isFunc = router->builtin || router->imported;
     i32 indent = 4;
-
     for (i32 i = 0; i < router->cmds.len; i++) {
         CmdName *sub = &IDX(router->cmds, i);
         if (sub->skip) {
             continue;
         }
 
+        if (isFunc && !router->dontPrefix) {
+            TRY(RichPrint(b, BOLD, router->name, S(" ")));
+        }
         TRY(RichPrint(
             b,
             BOLD, sub->name,
@@ -258,15 +262,18 @@ static Error routerHelp(void *self, RichBlock b) {
     TRY(RichPrintln(b, BOLD, S("NAME")));
     TRY(DumpInRichBlock(b, indented, MkFunc(Doc, routerHelpName, router)));
 
-    TRY(RichPrintln(b, BOLD, S("\nSYNOPSIS")));
-    TRY(DumpInRichBlock(b, indented, MkFunc(Doc, routerHelpSynopsis, router)));
+    if (!router->builtin) {
+        TRY(RichPrintln(b, BOLD, S("\nSYNOPSIS")));
+        TRY(DumpInRichBlock(b, indented, MkFunc(Doc, routerHelpSynopsis, router)));
+    }
 
     if (router->prologue.tab) {
         TRY(RichPrintln(b, BOLD, S("\nDESCRIPTION")));
         TRY(DumpInRichBlock(b, indented, router->prologue));
     }
 
-    TRY(RichPrintln(b, BOLD, router->imported ? S("\nFUNCTIONS") : S("\nSUBCOMMANDS")));
+    bool isFunc = router->imported || router->builtin;
+    TRY(RichPrintln(b, BOLD, isFunc ? S("\nFUNCTIONS") : S("\nSUBCOMMANDS")));
     TRY(DumpInRichBlock(b, indented, MkFunc(Doc, routerHelpSubcommands, router)));
 
     OptMapper *om = CmdCastToOptMapper(router->default_);

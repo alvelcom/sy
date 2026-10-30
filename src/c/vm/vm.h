@@ -209,8 +209,18 @@ static inline void VMArgsPush(VM *vm, CONSUME Value v) {
 static inline Value VMArgsPop(VM *vm, i32 inLen) {
     if (inLen == vm->argstack.len) {
         return (Value){ .type = VEnd };
+    } else if (inLen == 0) {
+        return ExIterRPop(&vm->argstack);
+    } else {
+        ExValues args = SHIFT(vm->argstack, inLen);
+        Value result = ExIterRPop(&args);
+        vm->argstack.len = inLen + args.len;
+        return result;
     }
-    return ExIterRPop(&vm->argstack);
+}
+
+static inline Value VMArgsPeek(VM *vm, i32 inLen) {
+    return ExIterRPeek(SHIFT(vm->argstack, inLen));
 }
 
 static inline MemValues VMArgsReserve(VM *vm, i32 len) {

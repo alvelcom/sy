@@ -36,13 +36,6 @@ TYPE_INFO_FIELDS(OptKV)
 END_TYPE_INFO_FIELDS
 TYPE_INFO_SLICE(OptKV, OptKVs);
 
-TYPE_INFO_FIELDS(ArgGroup)
-    TIFIELD(ArgGroup, head,     &ArgDstsTI),
-    TIFIELD(ArgGroup, optional, &ArgDstsTI),
-    TIFIELD(ArgGroup, elipsis,  &ArgDstTI),
-END_TYPE_INFO_FIELDS
-TYPE_INFO_SLICE(ArgGroup, ArgGroups);
-
 TYPE_INFO_FIELDS(OptMapper)
     TIFIELD(OptMapper, frame, &VMFrameInfoTI),
     TIFIELD(OptMapper, cmd,   &CmdTI),
@@ -50,7 +43,9 @@ TYPE_INFO_FIELDS(OptMapper)
     TIFIELD(OptMapper, shortOpts, &OptKVsTI),
     TIFIELD(OptMapper, longOpts,  &OptKVsTI),
 
-    TIFIELD(OptMapper, groups, &ArgGroupsTI),
+    TIFIELD(OptMapper, head,     &ArgDstsTI),
+    TIFIELD(OptMapper, optional, &ArgDstsTI),
+    TIFIELD(OptMapper, elipsis,  &ArgDstTI),
 END_TYPE_INFO_FIELDS
 
 TYPE_INFO_FIELDS(FrameMapper)

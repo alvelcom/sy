@@ -65,6 +65,8 @@ typedef struct CmdRouter {
     void *parent; // must be unique for each scope/parent, NULL for static.
                   // used in astpass
     bool imported;
+    bool builtin;
+    bool dontPrefix;
 
     CmdNames cmds;
     u32s     hashes;
@@ -84,7 +86,8 @@ void CmdRouterRehashRecursively(CmdRouter *router);
 
 #define MK_CMD_ROUTER(name_, descr, array, def) {   \
     .name = S(name_),                               \
-    .summary = S(descr),                        \
+    .summary = S(descr),                            \
+    .builtin = true,                                \
     .cmds = {                                       \
         (CmdName *)array,                           \
         ARRAY_LEN(array),                           \
@@ -117,13 +120,6 @@ typedef struct OptKV {
 } OptKV;
 DEFINE_SLICE(OptKV, OptKVs);
 
-typedef struct {
-    ArgDsts head;
-    ArgDsts optional;
-    ArgDst  elipsis;
-} ArgGroup;
-DEFINE_SLICE(ArgGroup, ArgGroups);
-
 typedef struct ALIGN16 {
     Str name, summary;
     Doc synopsis, description, options;
@@ -133,15 +129,15 @@ typedef struct ALIGN16 {
 
     OptKVs shortOpts;
     OptKVs longOpts;
-    bool   passUnknown; // unknown options are forwarded to elipsis
 
-    ArgGroups groups;
+    ArgDsts head;
+    ArgDsts optional;
+    ArgDst  elipsis;
+
+    bool leaveElipsis; // keep elipsis arguments on argstack
 } OptMapper;
 
-TYPE_INFO_PROTO(ArgGroup);
 TYPE_INFO_PROTO(OptMapper);
-
-Error OptMapperProcess(OptMapper *om, VM *vm, ExValues args);
 
 IMPLEMENT_PROTO(Doc, OptMapperDoc,       OptMapper);
 IMPLEMENT_PROTO(Cmd, OptMapperCmd,       OptMapper);
