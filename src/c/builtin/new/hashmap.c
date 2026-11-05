@@ -43,7 +43,6 @@ END_IMPLEMENT
 OptMapper NewHashMapOpts = {
     .name = S("new hashmap"),
     .frame = { 1, 0 },
-    .cmd = { &newHashMapCmd },
     .summary = S("fast unordered hashmap"),
     .description = MkIfaceUnqual(StrDoc, &S(DSC)),
     .longOpts = CONST_SLICE(OptKVs, {
@@ -53,5 +52,6 @@ OptMapper NewHashMapOpts = {
         .dst.varLoc = MkLocalVarLoc(0),
         .dst.summary = S("allocate enough space to hold this many items")
     }),
+    .chain.cmd = { &newHashMapCmd },
 };
 

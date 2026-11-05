@@ -19,62 +19,50 @@ static CmdRouter newRouter = MK_CMD_ROUTER("new", "create new values", newEntrie
  * Top level builitin list
  */
 IMPLEMENT_PROTO(Cmd, FalseCmd,  Empty);
-IMPLEMENT_PROTO(Cmd, HashCmd,   Empty);
-IMPLEMENT_PROTO(Cmd, HelpCmd,   Empty);
-IMPLEMENT_PROTO(Cmd, LenCmd,    Empty);
-IMPLEMENT_PROTO(Cmd, ListCmd,   Empty);
-IMPLEMENT_PROTO(Cmd, LogCmd,    Empty);
-IMPLEMENT_PROTO(Cmd, MinMaxCmd, bool);
-IMPLEMENT_PROTO(Cmd, NowCmd,    Empty);
 IMPLEMENT_PROTO(Cmd, NullCmd,   Empty);
-IMPLEMENT_PROTO(Cmd, PanicCmd,  Empty);
-IMPLEMENT_PROTO(Cmd, PrintCmd,  Empty);
-IMPLEMENT_PROTO(Cmd, PutCmd,    Empty);
 IMPLEMENT_PROTO(Cmd, ReturnCmd, Empty);
-IMPLEMENT_PROTO(Cmd, SortCmd,   Empty);
-IMPLEMENT_PROTO(Cmd, SystemCmd, Empty);
 IMPLEMENT_PROTO(Cmd, TrueCmd,   Empty);
 
 extern CmdRouter FromRouter, ToRouter;
 extern CmdRouter JobsRouter, OSRouter, StrRouter, RuntimeRouter;
 
 extern OptMapper BreakOpts;
-extern OptMapper ConcatOpts;
-extern OptMapper ContinueOpts;
-extern OptMapper LenOpts;
+extern OptMapper ConcatOpts, ContinueOpts;
+extern OptMapper HashOpts;
+extern OptMapper LenOpts, LogOpts, ListOpts;
+extern OptMapper MaxOpts, MinOpts;
+extern OptMapper NowOpts;
+extern OptMapper PanicOpts, PrintOpts, PutOpts;
 extern OptMapper RangeOpts;
-extern OptMapper SinceOpts;
-
-static const bool constTrue = true, constFalse = false;
+extern OptMapper SinceOpts, SortOpts, SystemOpts;
 
 static const CmdName builtinEntries[] = {
-    { S("break"),   MkIface(OptMapperCmd, &BreakOpts) },
+    { S("break"),   MkIface(OptMapperCmd, &BreakOpts), .skip = true },
     { S("concat"),  MkIface(OptMapperCmd, &ConcatOpts) },
-    { S("continue"),MkIface(OptMapperCmd, &ContinueOpts) },
+    { S("continue"),MkIface(OptMapperCmd, &ContinueOpts), .skip = true },
     { S("false"),   MkIface(FalseCmd,     EMPTY), .skip = true },
     { S("from"),    MkIface(CmdRouterCmd, &FromRouter) },
-    { S("hash"),    MkIface(HashCmd,      EMPTY) },
-    { S("help"),    MkIface(HelpCmd,      EMPTY), .skip = true },
+    { S("hash"),    MkIface(OptMapperCmd, &HashOpts) },
     { S("jobs"),    MkIface(CmdRouterCmd, &JobsRouter) },
-    { S("len"),     MkIface(LenCmd,       EMPTY) },
-    { S("list"),    MkIface(ListCmd,      EMPTY) },
-    { S("log"),     MkIface(LogCmd,       EMPTY) },
-    { S("max"),     MkIfaceUnqual(MinMaxCmd, &constTrue) },
-    { S("min"),     MkIfaceUnqual(MinMaxCmd, &constFalse) },
+    { S("len"),     MkIface(OptMapperCmd, &LenOpts) },
+    { S("list"),    MkIface(OptMapperCmd, &ListOpts) },
+    { S("log"),     MkIface(OptMapperCmd, &LogOpts) },
+    { S("max"),     MkIface(OptMapperCmd, &MaxOpts) },
+    { S("min"),     MkIface(OptMapperCmd, &MinOpts) },
     { S("new"),     MkIface(CmdRouterCmd, &newRouter) },
-    { S("now"),     MkIface(NowCmd,       EMPTY) },
+    { S("now"),     MkIface(OptMapperCmd, &NowOpts) },
     { S("null"),    MkIface(NullCmd,      EMPTY), .skip = true },
     { S("os"),      MkIface(CmdRouterCmd, &OSRouter) },
-    { S("panic"),   MkIface(PanicCmd,     EMPTY) },
-    { S("print"),   MkIface(PrintCmd,     EMPTY) },
-    { S("put"),     MkIface(PutCmd,       EMPTY) },
+    { S("panic"),   MkIface(OptMapperCmd, &PanicOpts) },
+    { S("print"),   MkIface(OptMapperCmd, &PrintOpts) },
+    { S("put"),     MkIface(OptMapperCmd, &PutOpts) },
     { S("range"),   MkIface(OptMapperCmd_Both, &RangeOpts) },
-    { S("return"),  MkIface(ReturnCmd,    EMPTY) },
+    { S("return"),  MkIface(ReturnCmd,    EMPTY), .skip = true },
     { S("runtime"), MkIface(CmdRouterCmd, &RuntimeRouter) },
     { S("since"),   MkIface(OptMapperCmd, &SinceOpts) },
     { S("str"),     MkIface(CmdRouterCmd, &StrRouter) },
-    { S("sort"),    MkIface(SortCmd,      EMPTY) },
-    { S("system"),  MkIface(SystemCmd,    EMPTY) },
+    { S("sort"),    MkIface(OptMapperCmd, &SortOpts) },
+    { S("system"),  MkIface(OptMapperCmd, &SystemOpts) },
     { S("to"),      MkIface(CmdRouterCmd, &ToRouter) },
     { S("true"),    MkIface(TrueCmd,      EMPTY), .skip = true },
 };

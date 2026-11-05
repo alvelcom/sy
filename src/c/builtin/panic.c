@@ -40,8 +40,11 @@ static Error panicRun(void *, VM *vm) {
     return MkVMError(vm, BytesToStr(buf));
 }
 
-TYPE_INFO_EMPTY_IFACE(PanicCmd);
-IMPLEMENT_CUSTOM(Cmd, PanicCmd, Empty)
-    .selfTI = &PanicCmdEmptyTI,
-    .Run = panicRun,
-END_IMPLEMENT
+const OptMapper PanicOpts = {
+    .name = S("panic"),
+    .summary = S("throw an error"),
+    .frame = { -1, 0 },
+    .chain.cmd = MkFuncEx(Cmd, panicRun, Empty, NULL),
+    .chain.elipsis = &(ArgDst){ .name = S("msg") },
+    .leaveElipsis = true,
+};

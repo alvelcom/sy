@@ -48,8 +48,8 @@ OptMapper StrSplitOpts = {
     .summary = S("slice string by the separator"),
     .description = MkIface(StrDoc, &S(DSC)),
     .frame = { 2, 0 },
-    .cmd = { &strSplitCmd },
-    .head = CONST_SLICE(ArgDsts,
+    .chain.cmd = { &strSplitCmd },
+    .chain.head = CONST_SLICE(ArgDsts,
         { .varLoc = MkLocalVarLoc(0), .fmt=S("str"), .fmtCmd = STR_FMT, .name = S("sep") },
         { .varLoc = MkLocalVarLoc(1), .fmt=S("str"), .fmtCmd = STR_FMT, .name = S("str") }
      ),

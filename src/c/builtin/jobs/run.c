@@ -275,5 +275,5 @@ OptMapper JobsRunOpts = {
     .summary = S("run provided commands in parallel"),
     .description = MkIface(StrDoc, &S(DSC)),
     .frame = { 0, 0 },
-    .cmd = { &jobsRunCmd },
+    .chain.cmd = { &jobsRunCmd },
 };

@@ -28,6 +28,7 @@ TYPE_INFO_FIELDS(ArgDst)
     TIFIELD(ArgDst, fmtCmd, &FmtCmdTI),
 END_TYPE_INFO_FIELDS
 TYPE_INFO_SLICE(ArgDst, ArgDsts);
+TYPE_INFO_PTR(ArgDst);
 
 TYPE_INFO_FIELDS(OptKV)
     TIFIELD(OptKV, name,   &StrTI),
@@ -36,16 +37,28 @@ TYPE_INFO_FIELDS(OptKV)
 END_TYPE_INFO_FIELDS
 TYPE_INFO_SLICE(OptKV, OptKVs);
 
+
+TYPE_INFO_PROTO(OptMapperChain);
+TYPE_INFO_PTR(OptMapperChain);
+
+TYPE_INFO_FIELDS(OptMapperChain)
+    TIFIELD(OptMapperChain, fake,     &ArgDstsTI),
+    TIFIELD(OptMapperChain, head,     &ArgDstsTI),
+    TIFIELD(OptMapperChain, optional, &ArgDstsTI),
+    TIFIELD(OptMapperChain, elipsis,  &ArgDstPtrTI),
+
+    TIFIELD(OptMapperChain, cmd,             &CmdTI),
+    TIFIELD(OptMapperChain, onMoreArguments, &OptMapperChainPtrTI),
+END_TYPE_INFO_FIELDS
+
 TYPE_INFO_FIELDS(OptMapper)
-    TIFIELD(OptMapper, frame, &VMFrameInfoTI),
-    TIFIELD(OptMapper, cmd,   &CmdTI),
+    TIFIELD(OptMapper, frame,        &VMFrameInfoTI),
+    TIFIELD(OptMapper, leaveElipsis, &boolTI),
 
     TIFIELD(OptMapper, shortOpts, &OptKVsTI),
     TIFIELD(OptMapper, longOpts,  &OptKVsTI),
 
-    TIFIELD(OptMapper, head,     &ArgDstsTI),
-    TIFIELD(OptMapper, optional, &ArgDstsTI),
-    TIFIELD(OptMapper, elipsis,  &ArgDstTI),
+    TIFIELD(OptMapper, chain, &OptMapperChainTI),
 END_TYPE_INFO_FIELDS
 
 TYPE_INFO_FIELDS(FrameMapper)

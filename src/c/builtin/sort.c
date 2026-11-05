@@ -46,9 +46,11 @@ static Error sortRun(void *self, VM *vm) {
     return SinkPutBatch(&vm->out, MkListFromValues(list));
 }
 
-TYPE_INFO_EMPTY_IFACE(SortCmd);
-IMPLEMENT_PROTO(Cmd, SortCmd, Empty);
-IMPLEMENT_CUSTOM(Cmd, SortCmd, Empty)
-    .selfTI = &SortCmdEmptyTI,
-    .Run = sortRun,
-END_IMPLEMENT
+const OptMapper SortOpts = {
+    .name = S("sort"),
+    .summary = S("sort the input stream"),
+    .frame = { -1, 0 },
+    .chain.cmd = MkFuncEx(Cmd, sortRun, Empty, NULL),
+    .chain.elipsis = &(ArgDst){ .fmt = S("path"), .name = S("compareBy") },
+    .leaveElipsis = true,
+};

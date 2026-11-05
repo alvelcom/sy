@@ -87,12 +87,21 @@ OptMapper RangeOpts = {
     .name = S("range"),
     .summary = S("go through all numbers in a range"),
     .frame = { 3, 0 },
-    .cmd = { &rangeCmd },
-    .head = CONST_SLICE(ArgDsts,
-        { .varLoc = MkLocalVarLoc(0), .fmt = S("int"), .fmtCmd = INT_FMT }
+    .chain.cmd = { &rangeCmd },
+    .chain.head = CONST_SLICE(ArgDsts,
+        { .varLoc = MkLocalVarLoc(0), .fmt = S("int"), .fmtCmd = INT_FMT, .name = S("end") }
      ),
-    .optional = CONST_SLICE(ArgDsts,
-        { .varLoc = MkLocalVarLoc(1), .fmt = S("int"), .fmtCmd = INT_FMT },
-        { .varLoc = MkLocalVarLoc(2), .fmt = S("int"), .fmtCmd = INT_FMT }
-    ),
+    .chain.onMoreArguments = &(OptMapperChain){
+        .cmd = { &rangeCmd },
+
+        .fake = CONST_SLICE(ArgDsts,
+            { .fmt = S("int"), .name = S("begin") }
+        ),
+        .head = CONST_SLICE(ArgDsts,
+            { .varLoc = MkLocalVarLoc(1), .fmt = S("int"), .fmtCmd = INT_FMT, .name = S("end") }
+        ),
+        .optional = CONST_SLICE(ArgDsts,
+            { .varLoc = MkLocalVarLoc(2), .fmt = S("int"), .fmtCmd = INT_FMT, .name = S("step") }
+        ),
+    },
 };

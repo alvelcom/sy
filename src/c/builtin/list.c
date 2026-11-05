@@ -30,11 +30,11 @@ static Error list(void *self, VM *vm) {
     return SinkPut(&vm->out, MkListFromValues(out));
 }
 
-TYPE_INFO_EMPTY_IFACE(ListCmd);
-
-IMPLEMENT_PROTO(Cmd, ListCmd, Empty);
-IMPLEMENT_CUSTOM(Cmd, ListCmd, Empty)
-    .selfTI = &ListCmdEmptyTI,
-    .Run = list,
-END_IMPLEMENT
-
+const OptMapper ListOpts = {
+    .name = S("list"),
+    .summary = S("create a list from arguments"),
+    .frame = { -1, 0 },
+    .chain.cmd = MkFuncEx(Cmd, list, Empty, NULL),
+    .chain.elipsis = &(ArgDst){ .name = S("item") },
+    .leaveElipsis = true,
+};

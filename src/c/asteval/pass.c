@@ -544,7 +544,7 @@ static void option(
 
 static void arguments(
     NodeArgGroup *in, struct pass *ctx,
-    ArgDsts *head, ArgDsts *optional, ArgDst *elipsis
+    ArgDsts *head, ArgDsts *optional, ArgDst **elipsis
 ) {
     bool elipsisAlreadyFound = false;
     for (i32 j = 0; j < in->args.len; j++) {
@@ -565,7 +565,8 @@ static void arguments(
                     "can't have two arguments with elipsis in the same group"
                 );
             }
-            *elipsis = argument;
+            ARENA_NEW(ctx->arena, ArgDst, result) argument;
+            *elipsis = result;
             elipsisAlreadyFound = true;
         } else if (!elipsisAlreadyFound) {
             if (arg->optional) {
@@ -953,7 +954,7 @@ static bool pass1Usage(Node n, void *arg) {
 
         i32 modLen = 0;
         for (; modLen < args.len; modLen++) {
-            if (StrsIndex(mods, args.a[modLen]) < 0) {
+            if (StrsIndex(SyModifiers, args.a[modLen]) < 0) {
                 break;
             }
         }
@@ -1113,11 +1114,14 @@ void pass1ScopeB(struct pass *ctx, Scope *s) {
             .name = sf->fullName,
             .frame.stackSize = sf->frame.numLocalVars,
             .frame.heapSize = sf->frame.numHeapVars,
-            .cmd = MkIface(NodeCmdCmd, &sf->func->body),
             .shortOpts = shortOpts,
             .longOpts = longOpts,
+            .chain.cmd = MkIface(NodeCmdCmd, &sf->func->body),
         };
-        arguments(f->groups.a[0], &funcCtx, &opt->head, &opt->optional, &opt->elipsis);
+        arguments(
+            f->groups.a[0], &funcCtx,
+            &opt->chain.head, &opt->chain.optional, &opt->chain.elipsis
+        );
         ARENA_NEW(ctx->arena, FuncHelp, funcHelp) {
             .name = sf->fullName,
             .func = sf->func,
@@ -1589,13 +1593,15 @@ static void pass2Arguments(struct pass *ctx, SourceRange range, OptMapper *om) {
         pass2ArgDst(ctx, range, &om->longOpts.a[i].dst);
     }
 
-    for (i32 i = 0; i < om->head.len; i++) {
-        pass2ArgDst(ctx, range, &om->head.a[i]);
+    for (i32 i = 0; i < om->chain.head.len; i++) {
+        pass2ArgDst(ctx, range, &om->chain.head.a[i]);
     }
-    for (i32 i = 0; i < om->optional.len; i++) {
-        pass2ArgDst(ctx, range, &om->optional.a[i]);
+    for (i32 i = 0; i < om->chain.optional.len; i++) {
+        pass2ArgDst(ctx, range, &om->chain.optional.a[i]);
     }
-    pass2ArgDst(ctx, range, &om->elipsis);
+    if (om->chain.elipsis != NULL) {
+        pass2ArgDst(ctx, range, om->chain.elipsis);
+    }
 }
 
 static void pass2Scope(struct pass *ctx, Scope *s) {

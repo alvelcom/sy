@@ -120,39 +120,39 @@ static Error consumeOptions(OptMapper *om, VM *vm, i32 inLen) {
     Panicf("not reachable");
 }
 
-static Error consumeArgs(OptMapper *om, VM *vm, i32 inLen) {
-    for (i32 i = 0; i < om->head.len; i++) {
+static Error consumeArgs(OptMapper *om, OptMapperChain *c, VM *vm, i32 inLen) {
+    for (i32 i = 0; i < c->head.len; i++) {
         Value arg = VMArgsPop(vm, inLen);
         if (VType(arg) == VEnd) {
             return ERRORF(
                 om->name, "no enough arguments provided: only %d out of %d",
-                i, om->head.len
+                i, c->head.len
             );
         }
-        TRY(set(vm, om->name, om->head.a[i].name, &om->head.a[i], arg));
+        TRY(set(vm, om->name, c->head.a[i].name, &c->head.a[i], arg));
     }
-    for (i32 i = 0; i < om->optional.len; i++) {
+    for (i32 i = 0; i < c->optional.len; i++) {
         Value arg = VMArgsPop(vm, inLen);
         if (VType(arg) == VEnd) {
             return NoError;
         }
-        TRY(set(vm, om->name, om->optional.a[i].name, &om->optional.a[i], arg));
+        TRY(set(vm, om->name, c->optional.a[i].name, &c->optional.a[i], arg));
     }
-    if (om->leaveElipsis || ExValuesIsEmpty(vm->argstack)) {
+    if (om->leaveElipsis || c->onMoreArguments || ExValuesIsEmpty(vm->argstack)) {
         return NoError;
     }
 
-    if (om->elipsis.varLoc.tab == NULL) {
+    if (c->elipsis == NULL) {
         return ERRORF(om->name, "too many arguments provided");
     }
 
-    if (om->elipsis.fmtCmd.tab != NULL) {
+    if (c->elipsis->fmtCmd.tab != NULL) {
         for (;;) {
             Value next = VMArgsPop(vm, inLen);
             if (VType(next) == VEnd) {
                 return NoError;
             }
-            TRY(append(vm, om->name, om->elipsis.name, &om->elipsis, next));
+            TRY(append(vm, om->name, c->elipsis->name, c->elipsis, next));
         }
         Panicf("not reachable");
     }
@@ -163,21 +163,33 @@ static Error consumeArgs(OptMapper *om, VM *vm, i32 inLen) {
     );
     MCleanAll(E2Ms(SHIFT(vm->argstack, inLen)));
     vm->argstack.len = inLen;
-    return set(vm, om->name, om->elipsis.name, &om->elipsis, elipsis);
+    return set(vm, om->name, c->elipsis->name, c->elipsis, elipsis);
 }
 
-Error OptMapperProcess(OptMapper *om, VM *vm, i32 inLen) {
+T2(Cmd, Error) process(OptMapper *om, VM *vm, i32 inLen) {
     if (om->shortOpts.len + om->longOpts.len > 0) {
         Error err = consumeOptions(om, vm, inLen);
         if (err.tab) {
             if (ErrEq(err, ErrShowHelp)) {
-                TRY(SinkPutDoc(&vm->out, MkIface(OptMapperDoc, om)));
+                Error err2 = SinkPutDoc(&vm->out, MkIface(OptMapperDoc, om));
+                if (err2.tab) {
+                    err = err2;
+                }
             }
-            return err;
+            return (T2(Cmd, Error)){ ._2 = err };
         }
     }
 
-    return consumeArgs(om, vm, inLen);
+    for (OptMapperChain *c = &om->chain; ; c = c->onMoreArguments) {
+        Error err = consumeArgs(om, c, vm, inLen);
+        if (err.tab) {
+            return (T2(Cmd, Error)){ ._2 = err };
+        }
+        if (c->onMoreArguments == NULL || ExValuesIsEmpty(vm->argstack)) {
+            return (T2(Cmd, Error)){ c->cmd };
+        }
+    }
+    Panicf("not reachable");
 }
 
 static Error optMapperRun(void *self, VM *vm) {
@@ -187,7 +199,9 @@ static Error optMapperRun(void *self, VM *vm) {
         VMEnterFrame(vm, om->frame);
     }
 
-    Error err = OptMapperProcess(om, vm, 0);
+    T2(Cmd, Error) ret = process(om, vm, 0);
+    Cmd cmd = ret._1;
+    Error err = ret._2;
     if (err.tab || !om->leaveElipsis) {
         VMArgsRestore(vm);
     }
@@ -198,7 +212,7 @@ static Error optMapperRun(void *self, VM *vm) {
         return ErrSkip(err, ErrShowHelp);
     }
 
-    RETURN_TAILCALL(om->cmd, Run, vm);
+    RETURN_TAILCALL(cmd, Run, vm);
 }
 
 static Error optMapperRunStack(void *self, VM *vm, i32 inLen) {
@@ -206,20 +220,25 @@ static Error optMapperRunStack(void *self, VM *vm, i32 inLen) {
 
     VMEnterFrame(vm, om->frame);
 
-    Error err = OptMapperProcess(om, vm, inLen);
+    T2(Cmd, Error) ret = process(om, vm, inLen);
+    Cmd cmd = ret._1;
+    Error err = ret._2;
     if (err.tab) {
         VMArgsRestore(vm);
         VMLeave(vm);
         return ErrSkip(err, ErrShowHelp);
     }
 
-    RETURN_TAILCALL(om->cmd, RunStack, vm, inLen);
+    RETURN_TAILCALL(cmd, RunStack, vm, inLen);
 }
 
 static Error optMapperClosure(void *self, VM *vm) {
     OptMapper *om = self;
 
-    Error err = OptMapperProcess(om, vm, 0);
+
+    T2(Cmd, Error) ret = process(om, vm, 0);
+    Cmd cmd = ret._1;
+    Error err = ret._2;
     VMArgsRestore(vm);
 
     if (err.tab) {
@@ -227,7 +246,7 @@ static Error optMapperClosure(void *self, VM *vm) {
         return ErrSkip(err, ErrShowHelp);
     }
 
-    RETURN_TAILCALL(om->cmd, Run, vm);
+    RETURN_TAILCALL(cmd, Run, vm);
 }
 
 static Str summary(void *self) {
@@ -272,7 +291,7 @@ static Error funcArgs(ArgDsts opts, bool optional, RichBlock b) {
     return NoError;
 }
 
-static Error funcSynopsisInner(void *self, RichBlock b) {
+static Error funcSynopsisOpts(void *self, RichBlock b) {
     OptMapper *om = self;
 
     for (i32 i = 0; i < om->shortOpts.len; i++) {
@@ -295,26 +314,40 @@ static Error funcSynopsisInner(void *self, RichBlock b) {
         }
     }
 
-    TRY(funcArgs(om->head, false, b));
-    TRY(funcArgs(om->optional, true, b));
-    if (om->elipsis.varLoc.tab != NULL) {
-        TRY(funcArg(om->elipsis, false, true, b));
+    return NoError;
+}
+
+static Error funcSynopsisChain(void *self, RichBlock b) {
+    OptMapperChain *c = self;
+
+    TRY(funcArgs(c->fake, false, b));
+    TRY(funcArgs(c->head, false, b));
+    TRY(funcArgs(c->optional, true, b));
+    if (c->elipsis != NULL) {
+        TRY(funcArg(*c->elipsis, false, true, b));
     }
 
     return RichPrint(b, S("\n"));
+
 }
 
 static Error funcSynopsis(void *self, RichBlock b) {
     OptMapper *om = self;
 
-    TRY(RichPrint(b, BOLD, om->name, S(" ")));
 
-    i32 indent = 1 + StrMonoWidth(om->name);
-    if (indent > 10) {
-        indent = 4;
+    for (OptMapperChain *c = &om->chain; c != NULL; c = c->onMoreArguments) {
+        TRY(RichPrint(b, BOLD, om->name, S(" ")));
+
+        i32 indent = 1 + StrMonoWidth(om->name);
+        if (indent > 10) {
+            indent = 4;
+        }
+        Style indented = MkIface(IndentStyle, &indent);
+
+        TRY(DumpInRichBlock(b, indented, MkFunc(Doc, funcSynopsisOpts, om)));
+        TRY(DumpInRichBlock(b, indented, MkFunc(Doc, funcSynopsisChain, c)));
     }
-    Style indented = MkIface(IndentStyle, &indent);
-    return DumpInRichBlock(b, indented, MkFunc(Doc, funcSynopsisInner, om));
+    return NoError;
 }
 
 static Error funcOption(Str type, OptKV opt, isize maxLen, RichBlock b) {

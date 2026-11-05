@@ -3,6 +3,7 @@
 
 #include "core/reflection.h"
 
+#include "richtext/doc.h"
 #include "vm/command.h"
 
 #include "builtin/formatters.h"
@@ -30,6 +31,8 @@ static T2(isize, bool) countReader(Reader br) {
 }
 
 static Error count(void *self, VM *vm) {
+    defer { VMLeave(vm); }
+
     isize counter = 0;
     bool dirtyReader = false;
     for (;;) {
@@ -70,32 +73,31 @@ static Error count(void *self, VM *vm) {
 }
 
 static Error lenRun(void *self, VM *vm) {
-    defer { VMArgsRestore(vm); }
+    defer { VMLeave(vm); }
 
-    if (vm->argstack.len == 0) {
-        return count(self, vm);
+    Value v = MBorrow(&IDX(vm->stack, 0));
+    ValueTypeTab *tab = VTypeTab(v);
+    if (!VTabHasLen(tab)) {
+        return Errorf("len", "type %q doesn't have length", tab->name);
     }
 
-    isize sum = 0;
-    ExValues args = vm->argstack;
-    for (
-        ExIter it = ExIterRBegin(args);
-        ExIterIsValid(args, it);
-        ExIterRNext(args, &it)
-    ) {
-        Value v = ExIterBorrow(args, it);
-        ValueTypeTab *tab = VTypeTab(v);
-        if (!VTabHasLen(tab)) {
-            return Errorf("len", "type %q doesn't have length", tab->name);
-        }
-        sum += tab->Len(v);
-    }
-
-    return SinkPut(&vm->out, MkInt(sum));
+    return SinkPut(&vm->out, MkInt(tab->Len(v)));
 }
 
-TYPE_INFO_EMPTY_IFACE(LenCmd);
-IMPLEMENT_CUSTOM(Cmd, LenCmd, Empty)
-    .selfTI = &LenCmdEmptyTI,
-    .Run = lenRun,
-END_IMPLEMENT
+#define DSC \
+    "Take a collection (e.g. list or map) and return it's length.\n\n" \
+    "When no arguments is provided, compute how many values (or lines) an input stream has.\n"
+
+const OptMapper LenOpts = {
+    .name = S("len"),
+    .summary = S("get length"),
+    .description = MkIface(StrDoc, &S(DSC)),
+    .frame = { 1, 0 },
+    .chain.cmd = MkFuncEx(Cmd, count, Empty, NULL),
+    .chain.onMoreArguments = &(OptMapperChain){
+        .cmd = MkFuncEx(Cmd, lenRun, Empty, NULL),
+        .head = CONST_SLICE(ArgDsts,
+            { .varLoc = MkLocalVarLoc(0), .name = S("value") },
+        ),
+    },
+};

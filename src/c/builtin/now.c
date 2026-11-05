@@ -6,13 +6,12 @@
 #include "vm/command.h"
 
 static Error nowRun(void *self, VM *vm) {
-    defer { VMArgsRestore(vm); }
-
     return SinkPut(&vm->out, MkNow(&LocalTimeZone));
 }
 
-TYPE_INFO_EMPTY_IFACE(NowCmd);
-IMPLEMENT_CUSTOM(Cmd, NowCmd, Empty)
-    .selfTI = &NowCmdEmptyTI,
-    .Run = nowRun,
-END_IMPLEMENT
+const OptMapper NowOpts = {
+    .name = S("now"),
+    .summary = S("return current datetime"),
+    .frame = { -1, 0 },
+    .chain.cmd = MkFuncEx(Cmd, nowRun, Empty, NULL),
+};

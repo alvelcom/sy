@@ -23,8 +23,11 @@ static Error putRun(void *, VM *vm) {
     return NoError;
 }
 
-TYPE_INFO_EMPTY_IFACE(PutCmd);
-IMPLEMENT_CUSTOM(Cmd, PutCmd, Empty)
-    .selfTI = &PutCmdEmptyTI,
-    .Run = putRun,
-END_IMPLEMENT
+const OptMapper PutOpts = {
+    .name = S("put"),
+    .summary = S("put values to the output stream"),
+    .frame = { -1, 0 },
+    .chain.cmd = MkFuncEx(Cmd, putRun, Empty, NULL),
+    .chain.elipsis = &(ArgDst){ .name = S("value") },
+    .leaveElipsis = true,
+};

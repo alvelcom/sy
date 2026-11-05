@@ -41,8 +41,11 @@ static Error printRun(void *, VM *vm) {
     return NoError;
 }
 
-TYPE_INFO_EMPTY_IFACE(PrintCmd);
-IMPLEMENT_CUSTOM(Cmd, PrintCmd, Empty)
-    .selfTI = &PrintCmdEmptyTI,
-    .Run = printRun,
-END_IMPLEMENT
+const OptMapper PrintOpts = {
+    .name = S("print"),
+    .summary = S("print a message to the output stream"),
+    .frame = { -1, 0 },
+    .chain.cmd = MkFuncEx(Cmd, printRun, Empty, NULL),
+    .chain.elipsis = &(ArgDst){ .name = S("msg") },
+    .leaveElipsis = true,
+};

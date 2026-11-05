@@ -33,8 +33,8 @@ OptMapper BreakOpts = {
     .name = S("break"),
     .summary = S("break a loop"),
     .frame = { 1, 0 },
-    .cmd = { &breakCmd },
-    .optional = CONST_SLICE(ArgDsts,
+    .chain.cmd = { &breakCmd },
+    .chain.optional = CONST_SLICE(ArgDsts,
         { .varLoc = MkLocalVarLoc(0), .fmt=S("int"), .fmtCmd = INT_FMT }
      ),
 };

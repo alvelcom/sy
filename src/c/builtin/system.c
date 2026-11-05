@@ -641,10 +641,17 @@ static Error systemRun(void *self, VM *vm) {
 
 TYPE_INFO_EMPTY_IFACE(SystemCmd);
 
-IMPLEMENT_PROTO(Cmd, SystemCmd, Empty);
-IMPLEMENT_CUSTOM(Cmd, SystemCmd, Empty)
-    .selfTI = &SystemCmdEmptyTI,
-    .Run = systemRun,
-END_IMPLEMENT
-Cmd CmdSystem = {&SystemCmd, 0};
 
+const OptMapper SystemOpts = {
+    .name = S("system"),
+    .summary = S("execute an OS command"),
+    .frame = { -1, 0 },
+    .chain.cmd = MkFuncEx(Cmd, systemRun, Empty, NULL),
+    .chain.fake = CONST_SLICE(ArgDsts,
+        { .name = S("command") },
+    ),
+    .chain.elipsis = &(ArgDst){ .name = S("args") },
+    .leaveElipsis = true,
+};
+
+Cmd CmdSystem = MkIface(OptMapperCmd, (OptMapper *)&SystemOpts);

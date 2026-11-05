@@ -33,8 +33,8 @@ OptMapper ContinueOpts = {
     .name = S("continue"),
     .summary = S("continue a loop"),
     .frame = { 1, 0 },
-    .cmd = { &continueCmd },
-    .optional = CONST_SLICE(ArgDsts,
+    .chain.cmd = { &continueCmd },
+    .chain.optional = CONST_SLICE(ArgDsts,
         { .varLoc = MkLocalVarLoc(0), .fmt=S("int"), .fmtCmd = INT_FMT }
      ),
 };

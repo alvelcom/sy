@@ -8,7 +8,8 @@
 
 #define FIXED_SEED (u128){ 0xc4cb3db88535deb8, 0x2f061aacfab995fe }
 
-static Error hashStreamRun(VM *vm) {
+static Error hashStreamRun(void *, VM *vm) {
+    defer { VMArgsRestore(vm); }
     u128 hash = FIXED_SEED;
 
     for (;;) {
@@ -30,13 +31,8 @@ static Error hashStreamRun(VM *vm) {
 static Error hashRun(void *self, VM *vm) {
     defer { VMArgsRestore(vm); }
 
-    ExValues args = vm->argstack;
-    i32 len = ExValuesLen(args);
-    if (len == 0) {
-        return hashStreamRun(vm);
-    }
-
     u128 hash = FIXED_SEED;
+    ExValues args = vm->argstack;
     for (
         ExIter it = ExIterRBegin(args);
         ExIterIsValid(args, it);
@@ -46,12 +42,20 @@ static Error hashRun(void *self, VM *vm) {
         hash = VTypeTab(cur)->Hash(cur, hash);
     }
 
-    return SinkPut(&vm->out, MkInt(hash.low &~ ((u64)1 << 63)));
+    return SinkPut(&vm->out, mkHash(hash));
 }
 
-TYPE_INFO_EMPTY_IFACE(HashCmd);
-IMPLEMENT_CUSTOM(Cmd, HashCmd, bool)
-    .selfTI = &HashCmdEmptyTI,
-    .Run = hashRun,
-END_IMPLEMENT
-
+const OptMapper HashOpts = {
+    .name = S("hash"),
+    .summary = S("hash values"),
+    .frame = { -1, 0 },
+    .chain.cmd = MkFuncEx(Cmd, hashStreamRun, Empty, NULL),
+    .chain.onMoreArguments = &(OptMapperChain){
+        .cmd = MkFuncEx(Cmd, hashRun, Empty, NULL),
+        .fake = CONST_SLICE(ArgDsts,
+            { .name = S("arg") },
+         ),
+        .elipsis = &(ArgDst){ .name = S("arg") },
+    },
+    .leaveElipsis = true,
+};

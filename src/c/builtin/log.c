@@ -40,8 +40,11 @@ static Error logRun(void *, VM *vm) {
     return NoError;
 }
 
-TYPE_INFO_EMPTY_IFACE(LogCmd);
-IMPLEMENT_CUSTOM(Cmd, LogCmd, Empty)
-    .selfTI = &LogCmdEmptyTI,
-    .Run = logRun,
-END_IMPLEMENT
+const OptMapper LogOpts = {
+    .name = S("list"),
+    .summary = S("print message to the error stream"),
+    .frame = { -1, 0 },
+    .chain.cmd = MkFuncEx(Cmd, logRun, Empty, NULL),
+    .chain.elipsis = &(ArgDst){ .name = S("msg") },
+    .leaveElipsis = true,
+};

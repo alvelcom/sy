@@ -5,9 +5,13 @@
 
 #include "vm/command.h"
 
-static Error minStreamRun(bool isMax, VM *vm) {
-    Value out = {};
+static Error minStreamRun(void *self, VM *vm) {
+    defer { VMArgsRestore(vm); }
 
+    bool isMax = *(bool *)self;
+
+    Value out = {};
+    bool first = true;
     for (;;) {
         Value v = NextLine(vm->zone, vm->in);
         Error err = AS(v, Error);
@@ -18,7 +22,10 @@ static Error minStreamRun(bool isMax, VM *vm) {
             return err;
         }
 
-        if ((VCompare(out, v) > 0) ^ (i8)isMax) {
+        if (first) {
+            first = false;
+            out = v;
+        } else if ((VCompare(out, v) > 0) ^ (i8)isMax) {
             VRelease(out);
             out = v;
         } else {
@@ -35,11 +42,6 @@ static Error minOrMaxRun(void *self, VM *vm) {
     bool isMax = *(bool *)self;
 
     ExValues args = vm->argstack;
-    i32 len = ExValuesLen(args);
-    if (len == 0) {
-        return minStreamRun(isMax, vm);
-    }
-
     Value out = {};
     i32 i = 0;
     for (
@@ -64,9 +66,34 @@ static Error minOrMaxRun(void *self, VM *vm) {
     return SinkPut(&vm->out, out);
 }
 
-TYPE_INFO_EMPTY_IFACE(MinMaxCmd);
-IMPLEMENT_CUSTOM(Cmd, MinMaxCmd, bool)
-    .selfTI = &MinMaxCmdEmptyTI,
-    .Run = minOrMaxRun,
-END_IMPLEMENT
+static const bool constTrue = true, constFalse = false;
 
+const OptMapper MinOpts = {
+    .name = S("min"),
+    .summary = S("return the minimum value"),
+    .frame = { -1, 0 },
+    .chain.cmd = MkFuncEx(Cmd, minStreamRun, bool, (bool *)&constFalse),
+    .chain.onMoreArguments = &(OptMapperChain){
+        .cmd = MkFuncEx(Cmd, minOrMaxRun, bool, (bool *)&constFalse),
+        .fake = CONST_SLICE(ArgDsts,
+            { .name = S("arg") },
+         ),
+        .elipsis = &(ArgDst){ .name = S("arg") },
+    },
+    .leaveElipsis = true,
+};
+
+const OptMapper MaxOpts = {
+    .name = S("max"),
+    .summary = S("return the maximum value"),
+    .frame = { -1, 0 },
+    .chain.cmd = MkFuncEx(Cmd, minStreamRun, bool, (bool *)&constTrue),
+    .chain.onMoreArguments = &(OptMapperChain){
+        .cmd = MkFuncEx(Cmd, minOrMaxRun, bool, (bool *)&constTrue),
+        .fake = CONST_SLICE(ArgDsts,
+            { .name = S("arg") },
+         ),
+        .elipsis = &(ArgDst){ .name = S("arg") },
+    },
+    .leaveElipsis = true,
+};

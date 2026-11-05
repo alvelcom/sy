@@ -25,8 +25,8 @@ OptMapper StrHasSuffixOpts = {
     .name = S("str has-suffix"),
     .summary = S("whether string ends with the suffix"),
     .frame = { 2, 0 },
-    .cmd = { &strHasSuffixCmd },
-    .head = CONST_SLICE(ArgDsts,
+    .chain.cmd = { &strHasSuffixCmd },
+    .chain.head = CONST_SLICE(ArgDsts,
         { .varLoc = MkLocalVarLoc(0), .fmt=S("str"), .fmtCmd = STR_FMT, .name = S("suffix") },
         { .varLoc = MkLocalVarLoc(1), .fmt=S("str"), .fmtCmd = STR_FMT, .name = S("str") }
      )

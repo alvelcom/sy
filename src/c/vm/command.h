@@ -120,21 +120,28 @@ typedef struct OptKV {
 } OptKV;
 DEFINE_SLICE(OptKV, OptKVs);
 
+typedef struct OptMapperChain OptMapperChain;
+struct OptMapperChain {
+    ArgDsts fake;
+    ArgDsts head;
+    ArgDsts optional;
+    ArgDst *elipsis;
+
+    Cmd             cmd;
+    OptMapperChain *onMoreArguments;
+};
+
 typedef struct ALIGN16 {
     Str name, summary;
     Doc synopsis, description, options;
 
     VMFrameInfo frame;
-    Cmd         cmd;
+    bool        leaveElipsis; // keep elipsis arguments on argstack
 
     OptKVs shortOpts;
     OptKVs longOpts;
 
-    ArgDsts head;
-    ArgDsts optional;
-    ArgDst  elipsis;
-
-    bool leaveElipsis; // keep elipsis arguments on argstack
+    OptMapperChain chain;
 } OptMapper;
 
 TYPE_INFO_PROTO(OptMapper);

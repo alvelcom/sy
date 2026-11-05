@@ -63,7 +63,7 @@
 
 #define MkFuncEx(iface, func, selfType, self_)  \
     ((iface){                                   \
-        .tab = &(static const iface##Tab){      \
+        .tab = &(const iface##Tab){      \
             .ifaceTI = &iface##TI,              \
             .selfTI  = &selfType##TI,           \
             (func)                              \

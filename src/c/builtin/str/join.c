@@ -39,9 +39,9 @@ OptMapper StrJoinOpts = {
     .name = S("str join"),
     .summary = S("concat strings with the separator"),
     .frame = { 2, 0 },
-    .cmd = { &strJoinCmd },
-    .head = CONST_SLICE(ArgDsts,
+    .chain.cmd = { &strJoinCmd },
+    .chain.head = CONST_SLICE(ArgDsts,
         { .varLoc = MkLocalVarLoc(0), .fmt = S("str"), .fmtCmd = STR_FMT, .name = S("sep")},
      ),
-    .elipsis = { .varLoc = MkLocalVarLoc(1), .name = S("strs") },
+    .chain.elipsis = &(ArgDst){ .varLoc = MkLocalVarLoc(1), .name = S("strs") },
 };
