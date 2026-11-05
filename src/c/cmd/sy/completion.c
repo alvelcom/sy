@@ -648,6 +648,13 @@ static T2(Completions, Freer) omComplete(OptMapper *om, Strs words) {
 static T2(Completions, Freer) scopeComplete(void *self, Strs words) {
     struct ScopeCompleter *sc = self;
 
+    while (words.len > 1) {
+        if (StrsIndex(SyModifiers, words.a[0]) < 0) {
+            break;
+        }
+        words = SHIFT(words, 1);
+    }
+
     if (words.len == 1) {
         T2(Completions, Freer) ret = ICALL(sc->fallback, Complete, words);
         Arena *a = ArenaFromFreer(ret._2);
@@ -668,7 +675,7 @@ static T2(Completions, Freer) scopeComplete(void *self, Strs words) {
         }
         OptMapper *om = CmdCastToOptMapper(entry->cmd);
         if (om) {
-            return omComplete(om, SUBSLICE(words, i+1,  words.len));
+            return omComplete(om, SHIFT(words, i+1));
         }
 
         cur = CAST(entry->cmd, CmdRouterCmd);

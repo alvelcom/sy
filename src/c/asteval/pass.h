@@ -153,3 +153,6 @@ typedef struct FuncCall {
 void ScopePass(
     Arena *a, VM *vm, Scope *s, SourceErrors *errs, NodeStmts stmts, NodeFile *file
 );
+
+
+extern const Strs SyModifiers;

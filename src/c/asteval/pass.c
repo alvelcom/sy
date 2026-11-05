@@ -23,7 +23,7 @@
 #include "asteval/doc.h"
 #include "asteval/pass.h"
 
-static const Strs mods = CONST_SLICE(Strs,
+const Strs SyModifiers = CONST_SLICE(Strs,
      S("help"), S("ignore"), S("merge"), S("mute"), S("time"), S("try")
 );
 
