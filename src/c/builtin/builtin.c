@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2024-2026 Pavel Khusainov
 
+#include "richtext/doc.h"
+
 #include "builtin/builtin.h"
 
 /*
@@ -76,9 +78,22 @@ static const CmdName builtinEntries[] = {
     { S("to"),      MkIface(CmdRouterCmd, &ToRouter) },
     { S("true"),    MkIface(TrueCmd,      EMPTY), .skip = true },
 };
+
+static Error descBuiltins(void *, RichBlock b) {
+    return RichPrintln(
+        b,
+        "Use ", BOLD, "help ", ITALIC, "command", " to get further info, "
+        "for example ", BOLD, "help jobs run\n\n",
+
+        "For more information about the language, its syntax and concepts, visit ",
+        UNDERLINE, NO_BREAK, "https://syshell.org/"
+    );
+}
+
 CmdRouter Builtins = {
     .name = S("sy"),
-    .summary = S("builtin functions"),
+    .summary = S("built-in functions"),
+    .prologue = MkFuncEx(Doc, descBuiltins, Empty, NULL),
     .builtin = true,
     .dontPrefix = true,
     .cmds = {

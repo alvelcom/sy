@@ -70,6 +70,7 @@ typedef struct {
     Tri monospace : 2;
     Tri wrap      : 2; // default is true
     Tri sticky    : 2;
+    Tri breaks    : 2;
 } TextStyle;
 TYPE_INFO_PROTO(TextStyle);
 
@@ -82,6 +83,7 @@ static always_inline TextStyle TextStyleJoin(TextStyle a, TextStyle b) {
         .monospace = TriJoin(a.monospace, b.monospace),
         .wrap      = TriJoin(a.wrap, b.wrap),
         .sticky    = TriJoin(a.sticky, b.sticky),
+        .breaks    = TriJoin(a.breaks, b.breaks),
     };
 }
 
@@ -129,6 +131,7 @@ END_INTERFACE
 #define UNDERLINE ((TextStyle){ .underline = True })
 #define STICKY    ((TextStyle){ .sticky = True })
 #define NO_WRAP   ((TextStyle){ .wrap = False })
+#define NO_BREAK  ((TextStyle){ .breaks = False })
 
 #define BOOL_STYLE ((TextStyle){ .color = GREEN })
 #define NUM_STYLE  ((TextStyle){ .color = GREEN, .wrap = False })

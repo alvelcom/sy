@@ -25,12 +25,12 @@ static Str2 strSplitAt(Str in, isize pos) {
 }
 
 typedef enum {
-    WASymbol,
-    WARemember,
-    WABacktrack,
-    WANewline,
-    WASplit,
-    WALimitError
+    WASymbol,    // a normal letter inside a word, no breaks
+    WARemember,  // remember to backtrack and break a line here
+    WABacktrack, // break a line at a previously remembered position
+    WANewline,   // break a line after this symbol
+    WASplit,     // the current word is too long, have to split it midway
+    WALimitError // only for oneliners, when it doesn't fit a line
 } WrapAction;
 
 static WrapAction ingest(
@@ -65,7 +65,7 @@ static WrapAction ingest(
     case '-':
         return WASymbol;
     }
-    return RuneIsSeparator(r) ? WARemember : WASymbol;
+    return RuneIsSeparator(r) && style.breaks != False ? WARemember : WASymbol;
 }
 
 Error WrapText(
