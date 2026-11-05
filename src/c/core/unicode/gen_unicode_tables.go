@@ -2,15 +2,14 @@ package main
 
 import (
 	"fmt"
-	"slices"
 	"math"
+	"slices"
 	"unicode"
 
 	"golang.org/x/text/width"
 )
 
-
-const maxRange = 1 << 13 - 1
+const maxRange = 1<<13 - 1
 
 var stats = make(map[string]int)
 
@@ -88,6 +87,7 @@ func main() {
 	}
 	fmt.Printf("// %-10s %5d bytes\n", "TOTAL", total)
 }
+
 func dumpCaseRanges() {
 	lows := make([]int, len(unicode.CaseRanges))
 	for i := range lows {
@@ -98,14 +98,14 @@ func dumpCaseRanges() {
 	fmt.Println("// U_LuLl range consists of Lu and Ll stripped together, Lu always goes first")
 	fmt.Println("static const UnicodeCaseRange rawCaseRanges[] = {")
 	for i, r := range unicode.CaseRanges {
-		offset := unicode.CaseRanges[i &^ 15].Lo
+		offset := unicode.CaseRanges[i&^15].Lo
 		if i < 16 {
 			offset = 0
 		}
 		if r.Delta[0] > unicode.MaxRune {
 			fmt.Printf(
 				"    { 0x%04X, %3d, %-15s }, // %06X..%06X %c..%c\n",
-				r.Lo - offset, r.Hi - r.Lo, "U_LuLl",
+				r.Lo-offset, r.Hi-r.Lo, "U_LuLl",
 				r.Lo, r.Hi, r.Lo, r.Hi,
 			)
 			continue
@@ -131,15 +131,15 @@ func dumpCaseRanges() {
 
 		fmt.Printf(
 			"    { 0x%04X, %3d, %s %d, %+6d }, // %06X..%06X %c..%c\n",
-			r.Lo - offset, r.Hi - r.Lo,
-			typ + ",", hasTitle, delta, r.Lo, r.Hi, r.Lo, r.Hi,
+			r.Lo-offset, r.Hi-r.Lo,
+			typ+",", hasTitle, delta, r.Lo, r.Hi, r.Lo, r.Hi,
 		)
 	}
 	fmt.Printf(
 		"}; // %d items, %d bytes\n",
-		len(unicode.CaseRanges), len(unicode.CaseRanges) * 8,
+		len(unicode.CaseRanges), len(unicode.CaseRanges)*8,
 	)
-	stats["caseRanges"] = len(unicode.CaseRanges) * 8 + indexSize
+	stats["caseRanges"] = len(unicode.CaseRanges)*8 + indexSize
 
 	fmt.Println("static const UnicodeCaseRanges caseRanges = {")
 	fmt.Println("    (UnicodeCaseRange *)rawCaseRanges, ARRAY_LEN(rawCaseRanges),")
@@ -151,7 +151,7 @@ func zeroRange() []Range {
 }
 
 func appendRange(list []Range, r Range) []Range {
-	for r.Hi - r.Lo > maxRange {
+	for r.Hi-r.Lo > maxRange {
 		rcopy := r
 		rcopy.Hi = r.Lo + maxRange
 		r.Lo += maxRange + 1
@@ -177,33 +177,34 @@ func appendStrided(list []Range, r Range) []Range {
 func gather(list []Range, minor string, extra *unicode.RangeTable) []Range {
 	for _, r := range extra.R16 {
 		list = appendStrided(list, Range{
-			Lo: uint32(r.Lo),
-			Hi: uint32(r.Hi),
+			Lo:     uint32(r.Lo),
+			Hi:     uint32(r.Hi),
 			Stride: uint32(r.Stride),
-			Minor: minor,
+			Minor:  minor,
 		})
 	}
 	for _, r := range extra.R32 {
 		list = appendStrided(list, Range{
-			Lo: uint32(r.Lo),
-			Hi: uint32(r.Hi),
+			Lo:     uint32(r.Lo),
+			Hi:     uint32(r.Hi),
 			Stride: uint32(r.Stride),
-			Minor: minor,
+			Minor:  minor,
 		})
 	}
 	return list
 }
 
 func sortRanges(list []Range) {
-	slices.SortFunc(list, func (a, b Range) int {
+	slices.SortFunc(list, func(a, b Range) int {
 		return int(a.Lo) - int(b.Lo)
 	})
 }
+
 func capMaxOffset(list []Range) []Range {
 	out := make([]Range, 0, len(list))
 	for i, r := range list {
 		if i >= 16 {
-			for len(out) & 15 != 0 && r.Lo - out[(len(out)-1) &^ 15].Lo > math.MaxUint16 {
+			for len(out)&15 != 0 && r.Lo-out[(len(out)-1)&^15].Lo > math.MaxUint16 {
 				out = append(out, out[len(out)-1])
 			}
 		}
@@ -220,7 +221,7 @@ func joinAdj(list []Range) []Range {
 			continue
 		}
 		p := len(out) - 1
-		if out[p].Hi + 1 == r.Lo && out[p].Minor == r.Minor && r.Hi - out[p].Lo < maxRange {
+		if out[p].Hi+1 == r.Lo && out[p].Minor == r.Minor && r.Hi-out[p].Lo < maxRange {
 			out[p].Hi = r.Hi
 		} else {
 			out = append(out, r)
@@ -236,30 +237,30 @@ func joinLuLt(list []Range) []Range {
 	lult := [2]string{"U_Lu", "U_Ll"}
 	for i := 0; i < len(list); i++ {
 		cur := list[i]
-		if cur.Minor != "U_Lu" || cur.Hi - cur.Lo > 0 {
+		if cur.Minor != "U_Lu" || cur.Hi-cur.Lo > 0 {
 			out = append(out, cur)
 			continue
 		}
 
 		j := i
-		for j + 1 < len(list) {
+		for j+1 < len(list) {
 			next := list[j+1]
-			if next.Lo - list[i].Lo < maxRange && 
+			if next.Lo-list[i].Lo < maxRange &&
 				next.Hi == next.Lo &&
-				list[j].Hi + 1 == next.Lo &&
-				next.Minor == lult[(j - i + 1)%2] {
+				list[j].Hi+1 == next.Lo &&
+				next.Minor == lult[(j-i+1)%2] {
 				j++
-			}  else {
+			} else {
 				break
 			}
 		}
 
 		if i == j {
 			out = append(out, cur)
-		} else { 
+		} else {
 			out = append(out, Range{
-				Lo: list[i].Lo,
-				Hi: list[j].Lo,
+				Lo:    list[i].Lo,
+				Hi:    list[j].Lo,
 				Minor: "U_LuLl",
 			})
 			i = j
@@ -288,17 +289,17 @@ func getMonoRanges() []Range {
 			continue
 		}
 		ws := fmt.Sprintf("%d", w)
-		
+
 		if last := len(out) - 1; last >= 0 {
-			if out[last].Hi + 1 == uint32(i) && out[last].Minor == ws {
+			if out[last].Hi+1 == uint32(i) && out[last].Minor == ws {
 				out[last].Hi++
 				continue
 			}
 		}
 
 		out = append(out, Range{
-			Lo: uint32(i),
-			Hi: uint32(i),
+			Lo:    uint32(i),
+			Hi:    uint32(i),
 			Minor: fmt.Sprintf("%d", w),
 		})
 	}
@@ -318,11 +319,11 @@ func dump(name string, list []Range) {
 	for i := range list {
 		ints[i] = int(list[i].Lo)
 	}
-	indexSize := dumpIndex("range" + name + "Index", ints)
+	indexSize := dumpIndex("range"+name+"Index", ints)
 
 	fmt.Printf("static const UnicodeRange rawRange%s[] = {\n", name)
 	for i, r := range list {
-		offset := list[i &^ 15].Lo
+		offset := list[i&^15].Lo
 		if i < 16 {
 			offset = 0
 		}
@@ -337,11 +338,11 @@ func dump(name string, list []Range) {
 
 		fmt.Printf(
 			"    { 0x%04X, %4d, %7s }, // %06X..%06X %c..%c\n",
-			r.Lo - offset, r.Hi - r.Lo, r.Minor, r.Lo, r.Hi, begin, last,
+			r.Lo-offset, r.Hi-r.Lo, r.Minor, r.Lo, r.Hi, begin, last,
 		)
 	}
-	fmt.Printf("}; // %d items, %d bytes\n\n", len(list), len(list) * 4)
-	stats["range" + name] = len(list) * 4 + indexSize
+	fmt.Printf("}; // %d items, %d bytes\n\n", len(list), len(list)*4)
+	stats["range"+name] = len(list)*4 + indexSize
 
 	fmt.Printf("static const UnicodeRanges range%s = {\n", name)
 	fmt.Printf(
@@ -360,8 +361,8 @@ func dumpIndex(name string, ints []int) (size int) {
 		for j := range index[i] {
 			if j > 0 {
 				fmt.Printf(", ")
-			} 
-			if j > 0 && j % 8 == 0 {
+			}
+			if j > 0 && j%8 == 0 {
 				fmt.Printf("%-17s", "\n")
 			}
 			if index[i][j] == math.MaxInt {
@@ -378,7 +379,7 @@ func dumpIndex(name string, ints []int) (size int) {
 
 	fmt.Printf("static const BSearchU32 %s = {\n", name)
 	fmt.Printf("    (BSearchU32Node *)%sNodes, ARRAY_LEN(%sNodes),\n", name, name)
-	fmt.Printf("};\n\n");
+	fmt.Printf("};\n\n")
 	return size
 }
 
@@ -386,20 +387,20 @@ func buildBSearch(list []int) [][]int {
 	b, step := 16, 16
 
 	levels := 1
-	for n := (len(list))/step; n >= b; levels++ {
-		n = (n - b)/(b + 1)
+	for n := len(list) / step; n >= b; levels++ {
+		n = (n - b) / (b + 1)
 	}
 
 	size, p := 1, 1
-	for range levels-1 {
+	for range levels - 1 {
 		p *= b + 1
 		size += p
 	}
 
 	result := make([][]int, size)
-	
+
 	src := step
-	var build func (level, dst int)
+	var build func(level, dst int)
 	build = func(level, dst int) {
 		if src >= len(list) {
 			return
@@ -407,7 +408,7 @@ func buildBSearch(list []int) [][]int {
 		result[dst] = make([]int, b)
 		for i := range b {
 			if level < levels {
-				build(level+1, (b+1) * dst + i + 1)
+				build(level+1, (b+1)*dst+i+1)
 			}
 			if src < len(list) {
 				result[dst][i] = list[src]
@@ -417,11 +418,11 @@ func buildBSearch(list []int) [][]int {
 			}
 		}
 		if level < levels {
-			build(level+1, (b+1) * dst + b + 1)
+			build(level+1, (b+1)*dst+b+1)
 		}
 	}
 	build(1, 0)
-	for size > 0 && result[size - 1] == nil {
+	for size > 0 && result[size-1] == nil {
 		size--
 		result = result[:size]
 	}
