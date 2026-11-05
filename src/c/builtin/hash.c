@@ -8,6 +8,13 @@
 
 #define FIXED_SEED (u128){ 0xc4cb3db88535deb8, 0x2f061aacfab995fe }
 
+static Value mkHash(u128 hash) {
+    Value result = MkInt(hash.low &~ ((u64)1 << 63));
+    result._int.fmt.base = VIFHEX;
+    result._int.fmt.prefixZeroes = 1 + __builtin_clzll((u64)result._int.i) / 4;
+    return result;
+}
+
 static Error hashStreamRun(void *, VM *vm) {
     defer { VMArgsRestore(vm); }
     u128 hash = FIXED_SEED;
@@ -25,7 +32,7 @@ static Error hashStreamRun(void *, VM *vm) {
         hash = VTypeTab(v)->Hash(v, hash);
     }
 
-    return SinkPut(&vm->out, MkInt(hash.low &~ ((u64)1 << 63)));
+    return SinkPut(&vm->out, mkHash(hash));
 }
 
 static Error hashRun(void *self, VM *vm) {
