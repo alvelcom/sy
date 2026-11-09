@@ -1185,10 +1185,17 @@ Value ExIterTake(ExValues ex, ExIter it) {
 }
 
 i8 ExIterCmp(ExIter left, ExIter right) {
-    if (left.pos == right.pos) {
-        return CMP(left.sub, right.sub);
+    if (left.pos != right.pos) {
+        return CMP(left.pos, right.pos);
     }
-    return CMP(left.pos, right.pos);
+    return CMP(left.sub, right.sub);
+}
+
+i8 ExIterRCmp(ExIter left, ExIter right) {
+    if (left.pos != right.pos) {
+        return -CMP(left.pos, right.pos);
+    }
+    return CMP(left.sub, right.sub);
 }
 
 Value ExIterListTake(Zone *z, ExValues ex, ExIter first, ExIter last) {
@@ -1216,7 +1223,7 @@ Value ExIterRListTake(Zone *z, ExValues ex, ExIter first, ExIter last) {
     }
 
     Values out = ZValues(z, 2);
-    while (ExIterCmp(last, first) <= 0) {
+    while (ExIterRCmp(first, last) <= 0) {
         APPEND(out, ExIterTake(ex, first));
         ExIterRNext(ex, &first);
     }
