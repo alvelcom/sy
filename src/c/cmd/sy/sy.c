@@ -262,6 +262,7 @@ static Error eval(void *self, VM *vm) {
     }
 
     Bytes code = {};
+    defer { free(code.a); }
     for (i32 i = 0; i < vm->argstack.len; i++) {
         if (i) {
             BytesWrite(&code, B(" "));
