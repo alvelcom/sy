@@ -53,7 +53,7 @@ static always_inline Error enrich(VM *vm, SourceRange range, Error err) {
     ) {
         return err;
     }
-    vm->fakePC = MkSourceRange(range);
+    PUSH(Value, vm->fakePC) = MkSourceRange(range);
     return MkStackTrace(vm, err);
 }
 
@@ -329,7 +329,7 @@ static Error makeArgsFrame(VM *vm, NodeExprs exprs, i32 elipsis) {
 static Error execClosRunner(VM *vm, ClosRunner *cr) {
     TRY(makeArgsFrame(vm, cr->exprs, cr->elipsis));
     
-    vm->fakePC = cr->location;
+    PUSH(Value, vm->fakePC) = cr->location;
     MemValues parent = vm->stack;
 
     VMEnterFrame(vm, cr->frame);
@@ -368,10 +368,10 @@ static Error execCmdRunner(VM *vm, CmdRunner *cr) {
     TRY(makeArgsFrame(vm, cr->exprs, cr->elipsis));
 
     switch (cr->modifier) {
-    case RMRun:
+    case RMRun: {
         MemValues oldStack = vm->stack;
 
-        vm->fakePC = cr->location;
+        PUSH(Value, vm->fakePC) = cr->location;
         Error err = ICALL(cr->cmd, Run, vm);
         if (vm->stack.a != oldStack.a
             || vm->stack.len != oldStack.len
@@ -381,6 +381,7 @@ static Error execCmdRunner(VM *vm, CmdRunner *cr) {
             Panicf("stack check: %v messed up the stack", MkIface(ValueTI, &cmd));
         }
         return err;
+    }
     case RMDefer: {
         Value wrap = MkWrapCmd(vm, PackIface(cr->cmd), cr->location);
         VMDefer(vm, wrap);
