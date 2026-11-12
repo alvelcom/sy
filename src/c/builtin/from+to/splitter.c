@@ -48,6 +48,9 @@ static Error split(void *self, VM *vm, i32 inLen) {
     assert(inLen == 1);
     assert(vm->argstack.len == 1);
 
+    if (VType(LAST(vm->argstack).v) == VList) {
+        return NoError;
+    }
 
     Value v = MTake(&IDX(vm->argstack, 0));
     defer { VRelease(v); }
@@ -74,7 +77,7 @@ static Error split(void *self, VM *vm, i32 inLen) {
     Error err = VTermWrite(v, MkIface(BufferedWriter, &bio));
     err = ErrJoin(err, BufferedWriter.Flush(&bio));
 
-    APPEND(state.out, MkStrFromBytes(state.current));
+    ZVALUES_APPEND(vm->zone, state.out, MkStrFromBytes(state.current));
     vm->argstack.a[0].v = MkListFromValues(state.out);
     if (err.tab) {
         VMArgsRestore(vm);
@@ -104,6 +107,10 @@ static Error joinWrite(void *self, Value CONSUME v) {
 
 static Error join(void *self, VM *vm, i32 inLen) {
     Str joiner = *(Str *)self;
+
+    if (VIsStr(LAST(vm->argstack).v)) {
+        return NoError;
+    }
 
     joinState state = {
         .buf = ZBytes(vm->zone, 0),

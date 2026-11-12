@@ -27,6 +27,7 @@ const duration nanosecondDur = Nanosecond;
 IMPLEMENT_PROTO(Cmd, FromSingleBoolCmd,    Empty);
 IMPLEMENT_PROTO(Cmd, FromSingleCSVCmd,     Empty);
 IMPLEMENT_PROTO(Cmd, FromSingleColumnsCmd, Empty);
+IMPLEMENT_PROTO(Cmd, FromSingleShLexCmd,   Empty);
 IMPLEMENT_PROTO(Cmd, FromSingleFloatCmd,   Empty);
 IMPLEMENT_PROTO(Cmd, FromSingleIntCmd,     Empty);
 IMPLEMENT_PROTO(Cmd, FromSingleIPCmd,      Empty);
@@ -49,6 +50,7 @@ static const CmdName fromSingle[] = {
     { S("ipnet"), MkIfaceUnqual(FromSingleIPNetCmd, EMPTY) },
     { S("json"),  MkIfaceUnqual(FromSingleJSONCmd,  EMPTY) },
     { S("runes"), MkIfaceUnqual(FromSingleRunesCmd, EMPTY) },
+    { S("shlex"), MkIfaceUnqual(FromSingleShLexCmd, EMPTY) },
 
     { S("time"),  MkIface(FromSingleTimeCmd, (TimeZone *)NULL) },
     { S("local"), MkIfaceUnqual(FromSingleTimeCmd, &LocalTimeZone) },
@@ -97,7 +99,7 @@ static const CmdName from[] = {
     { S("csv"),     MkIface(FromCSVCmd,     EMPTY) },
     { S("json"),    MkIface(FromJSONCmd,    EMPTY) },
     { S("list"),    MkIface(FromListCmd,    EMPTY) },
-    { S("single"),  MkIface(CmdRouterCmd,   &fromSingleRouter) },
+    { S("single"),  MkIface(CmdRouterCmd,   &fromSingleRouter), .skip = true },
     { S("text"),    MkIface(FromTextCmd,    EMPTY) },
     { S("txtar"),   MkIface(FromTxTarCmd,   EMPTY) },
 };
@@ -106,15 +108,16 @@ CmdRouter FromRouter = MK_CMD_ROUTER("from", "convert from a type", from, {});
 /*
  * to single
  */
-IMPLEMENT_PROTO(Cmd, ToSingleBoolCmd,   Empty);
-IMPLEMENT_PROTO(Cmd, ToSingleCSVCmd,    Empty);
-IMPLEMENT_PROTO(Cmd, ToSingleFloatCmd,  Empty);
-IMPLEMENT_PROTO(Cmd, ToSingleIntCmd,    Empty);
-IMPLEMENT_PROTO(Cmd, ToSingleIPCmd,     Empty);
-IMPLEMENT_PROTO(Cmd, ToSingleIPNetCmd,  Empty);
-IMPLEMENT_PROTO(Cmd, ToSingleJSONCmd,   Empty);
-IMPLEMENT_PROTO(Cmd, ToSingleRunesCmd,  Empty);
-IMPLEMENT_PROTO(Cmd, ToSingleTimeCmd,   TimeZone);
+IMPLEMENT_PROTO(Cmd, ToSingleBoolCmd,  Empty);
+IMPLEMENT_PROTO(Cmd, ToSingleCSVCmd,   Empty);
+IMPLEMENT_PROTO(Cmd, ToSingleShLexCmd, Empty);
+IMPLEMENT_PROTO(Cmd, ToSingleFloatCmd, Empty);
+IMPLEMENT_PROTO(Cmd, ToSingleIntCmd,   Empty);
+IMPLEMENT_PROTO(Cmd, ToSingleIPCmd,    Empty);
+IMPLEMENT_PROTO(Cmd, ToSingleIPNetCmd, Empty);
+IMPLEMENT_PROTO(Cmd, ToSingleJSONCmd,  Empty);
+IMPLEMENT_PROTO(Cmd, ToSingleRunesCmd, Empty);
+IMPLEMENT_PROTO(Cmd, ToSingleTimeCmd,  TimeZone);
 
 IMPLEMENT_PROTO(Cmd, ToSingleDurationCmd, Empty);
 IMPLEMENT_PROTO(Cmd, ToSingleDurationUnitCmd, duration);
@@ -130,6 +133,7 @@ static const CmdName toSingle[] = {
     { S("ipnet"), MkIface(ToSingleIPNetCmd, EMPTY) },
     { S("json"),  MkIface(ToSingleJSONCmd,  EMPTY) },
     { S("runes"), MkIface(ToSingleRunesCmd, EMPTY) },
+    { S("shlex"), MkIface(ToSingleShLexCmd, EMPTY) },
 
     { S("time"),  MkIface(ToSingleTimeCmd, (TimeZone *)NULL) },
     { S("local"), MkIfaceUnqual(ToSingleTimeCmd, &LocalTimeZone) },
@@ -178,7 +182,7 @@ static const CmdName to[] = {
     { S("csv"),     MkIface(ToCSVCmd,     EMPTY) },
     { S("json"),    MkIface(ToJSONCmd,    EMPTY) },
     { S("list"),    MkIface(ToListCmd,    EMPTY) },
-    { S("single"),  MkIface(CmdRouterCmd, &toSingleRouter) },
+    { S("single"),  MkIface(CmdRouterCmd, &toSingleRouter), .skip = true },
     { S("text"),    MkIface(ToTextCmd,    EMPTY) },
     { S("txtar"),   MkIface(ToTxTarCmd,   EMPTY) },
 };

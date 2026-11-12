@@ -24,34 +24,40 @@ Basic Types
 
    .. list-table::
      :widths: 20 80
-   
+
      * - :colon:`bool`
        - convert to :type:`bool`
-   
+
      * - :at:`bool`
        - convert :type:`bool` to :type:`string`
-   
+
      * - :colon:`int`
        - convert to :type:`int`
-   
+
      * - :at:`int`
        - convert :type:`int` to :type:`string`
-   
+
      * - :colon:`float`
        - convert to :type:`float`
-   
+
      * - :at:`float`
        - convert :type:`float` to :type:`string`
-   
+
      * - :colon:`runes`
        - split :type:`string` into UTF-8 runes, return as list of :type:`string`
-   
+
      * - :at:`runes`
        - concat list of :type:`string`
 
+     * - :colon:`shlex`
+       - convert a POSIX shell command :type:`string` to a list of :type:`string`
+
+     * - :at:`shlex`
+       - convert a list of :type:`string` to a POSIX shell command
+
      * - :colon:`str`
        - must be a :type:`string`
-   
+
      * - :at:`str`
        - must be a :type:`string`
 
@@ -63,12 +69,12 @@ Formats
 
    .. list-table::
      :widths: 20 80
-   
+
      * - :colon:`json`
        - parse string as JSON
      * - :at:`json`
        - convert a value to a JSON :type:`string`
-   
+
      * - :colon:`csv`
        - parse a CSV line, result is a :type:`list`
      * - :at:`csv`
@@ -189,7 +195,7 @@ IP
 
    .. list-table::
      :widths: 20 80
-   
+
      * - :colon:`ip`
        - parse string as IP address
      * - :at:`ip`
