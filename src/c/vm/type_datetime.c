@@ -145,7 +145,7 @@ Error vTimePretty(Value in, RichBlock b) {
     return RichPrint(
         b,
         STR_STYLE, F(.verb='q'), BytesToStr(buf),
-        STICKY, ":local"
+        NO_BREAK, ":local"
     );
 }
 

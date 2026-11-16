@@ -153,7 +153,7 @@ static Error mapPretty(void *self, Value CONSUME k, Value CONSUME v) {
     }
 
     return UNTIL_ERROR(
-        RichPrint(block, STICKY, ": "),
+        RichPrint(block, NO_BREAK, ":", " "),
         VTypeTab(v)->Pretty(v, block)
     );
 }

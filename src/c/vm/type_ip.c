@@ -125,7 +125,7 @@ Error vIPPretty(Value in, RichBlock b) {
     return RichPrint(b,
         S("\""),
         STR_STYLE, BytesToStr(ip),
-        STICKY, S("\":ip")
+        NO_BREAK, S("\":ip")
     );
 }
 
@@ -136,7 +136,7 @@ Error vIPNetPretty(Value in, RichBlock b) {
     return RichPrint(b,
         S("\""),
         STR_STYLE, BytesToStr(ip),
-        STICKY, S("\":ipnet")
+        NO_BREAK, S("\":ipnet")
     );
 }
 

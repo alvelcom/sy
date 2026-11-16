@@ -228,20 +228,20 @@ static Error pretty(Value v, RichBlock b) {
     case VFieldAccessor:
         return RichPrint(
             b,
-            STICKY, "[",
+            NO_BREAK, "[",
             STR_STYLE, F(.verb='q'), VSmallStrRef(&v),
             "]"
         );
 
     case VIndexIntAccessor: 
-        return RichPrint(b, STICKY, "[", NUM_STYLE, v._int.i, "]");
+        return RichPrint(b, NO_BREAK, "[", NUM_STYLE, v._int.i, "]");
 
     case VFormatAccessor:
     case VReFormatAccessor:
         struct SFormatAccessor *s = (void *)v.ref.ptr;
         return RichPrint(
             b,
-            STICKY, v.type == VFormatAccessor ? S(":") : S("@"),
+            NO_BREAK, v.type == VFormatAccessor ? S(":") : S("@"),
             FMT_STYLE, VStrRef(&s->name.v)
         );
 

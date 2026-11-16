@@ -529,7 +529,7 @@ Error VStrPretty(Value in, RichBlock b) {
         for (; end < s.len && !shouldEscapeChar(s.a[end]); end++);
 
         if (begin != end) {
-            TRY(RichPrint(b, STR_STYLE, STICKY, SUBSLICE(s, begin, end)));
+            TRY(RichPrint(b, STR_STYLE, NO_BREAK, SUBSLICE(s, begin, end)));
             begin = end;
         }
         if (end < s.len) {
@@ -545,15 +545,15 @@ Error VStrPretty(Value in, RichBlock b) {
             case '\b': replace = S("\\b");  break;
             }
             if (replace.len) {
-                TRY(RichPrint(b, NO_WRAP, STICKY, replace));
+                TRY(RichPrint(b, NO_BREAK, replace));
             } else {
-                TRY(RichPrint(b, NO_WRAP, STICKY, "\\x", F(.verb='x', .zero=true, .width=2), (i32)c));
+                TRY(RichPrint(b, NO_BREAK, "\\x", F(.verb='x', .zero=true, .width=2), (i32)c));
             }
             begin++;
         }
     }
 
-    return RichPrint(b, NO_WRAP, STICKY, "\"");
+    return RichPrint(b, NO_BREAK, "\"");
 }
 
 Error VStrFormat(Value in, struct Format fmt, Writer w) {
@@ -642,7 +642,7 @@ Error VTermWrite(Value in, Writer w) {
 Error VTermPretty(Value in, RichBlock b) {
     if (VIsSingleLineStr(in)) {
         Str s = VStrRef(&in);
-        return RichPrint(b, NO_WRAP, s, S("\n"));
+        return RichPrint(b, NO_BREAK, s, S("\n"));
     }
     return UNTIL_ERROR(
         VTypeTab(in)->Pretty(in, b),

@@ -296,22 +296,28 @@ static Error funcSynopsisOpts(void *self, RichBlock b) {
 
     for (i32 i = 0; i < om->shortOpts.len; i++) {
         OptKV opt = om->shortOpts.a[i];
-        TRY(RichPrint(b, S("[-"), STICKY, opt.name));
-        if (opt.dst.fmt.len > 0 && !StrEqual(opt.dst.fmt, S("bool"))) {
-            TRY(RichPrint(b, S(" ("), ITALIC, opt.dst.fmt, S(")] ")));
+        TRY(RichPrint(b, S("[-"), NO_BREAK, opt.name));
+        if (StrEqual(opt.dst.fmt, S("bool"))) {
+            TRY(RichPrint(b, S("]")));
+        } else if (opt.dst.fmt.len > 0) {
+            TRY(RichPrint(b, S(" ("), ITALIC, opt.dst.fmt, S(")]")));
         } else {
-            TRY(RichPrint(b, S("] ")));
+            TRY(RichPrint(b, S(" "), UNDERLINE, S("param"), S("]")));
         }
+        TRY(RichPrint(b, S(" ")));
     }
 
     for (i32 i = 0; i < om->longOpts.len; i++) {
         OptKV opt = om->longOpts.a[i];
-        TRY(RichPrint(b, S("[--"), opt.name));
-        if (opt.dst.fmt.len > 0 && !StrEqual(opt.dst.fmt, S("bool"))) {
-            TRY(RichPrint(b, S(" ("), ITALIC, opt.dst.fmt, S(")] ")));
+        TRY(RichPrint(b, S("[--"), NO_BREAK, opt.name));
+        if (StrEqual(opt.dst.fmt, S("bool"))) {
+            TRY(RichPrint(b, S("]")));
+        } else if (opt.dst.fmt.len > 0) {
+            TRY(RichPrint(b, S(" ("), ITALIC, NO_BREAK, opt.dst.fmt, S(")]")));
         } else {
-            TRY(RichPrint(b, S("] ")));
+            TRY(RichPrint(b, S(" "), UNDERLINE, S("param"), S("]")));
         }
+        TRY(RichPrint(b, S(" ")));
     }
 
     return NoError;
@@ -353,9 +359,8 @@ static Error funcSynopsis(void *self, RichBlock b) {
 static Error funcOption(Str type, OptKV opt, isize maxLen, RichBlock b) {
     TRY(RichPrint(
         b,
-        BOLD, type,
-        BOLD, STICKY,
-        opt.name,
+        BOLD, NO_BREAK, type,
+        BOLD, NO_BREAK, opt.name,
         F(.width = maxLen - StrMonoWidth(opt.name) - type.len), EmptyStr
     ));
     if (opt.dst.fmt.len > 0) {

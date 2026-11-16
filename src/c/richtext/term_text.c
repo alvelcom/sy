@@ -245,7 +245,7 @@ static Error collapserItem(void *self, const Style style) {
         PUSH(i32, c->multi.block.indent) -= 2;
         TRY(collapserTextEx(c, NO_STYLE, c->spec.one.open, c->spec.multi.open));
     } else {
-        TRY(collapserTextEx(c, (TextStyle){ .sticky = True, .wrap = False }, c->spec.one.sep, c->spec.multi.sep));
+        TRY(collapserTextEx(c, NO_BREAK, c->spec.one.sep, c->spec.multi.sep));
     }
 
     c->items++;

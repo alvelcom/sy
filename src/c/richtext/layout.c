@@ -3,6 +3,7 @@
 
 #include <ctype.h>
 
+#include "core/reflection.h"
 #include "core/unicode.h"
 
 #include "richtext/layout.h"
@@ -33,27 +34,38 @@ typedef enum {
     WALimitError // only for oneliners, when it doesn't fit a line
 } WrapAction;
 
+static const Str wrapActionStr[] = {
+    [WASymbol] = S("WASymbol"),
+    [WARemember] = S("WARemember"),
+    [WABacktrack] = S("WABacktrack"),
+    [WANewline] = S("WANewline"),
+    [WASplit] = S("WASplit"),
+    [WALimitError] = S("WALimitError"),
+};
+TYPE_INFO_PROTO(WrapAction);
+TYPE_INFO_ENUM(WrapAction, wrapActionStr);
+
 static WrapAction ingest(
-    Wrapper *w, TextStyle style, bool haveBreak, rune r, i32 width
+    Wrapper *w, TextStyle style, bool haveBreak, rune r, i32 runeWidth
 ) {
     if (r == '\n') {
         return WANewline;
     }
 
-    if (w->left < width) {
+    if (w->left < runeWidth) {
         if (w->oneliner) {
             return WALimitError;
         }
-        if (style.wrap == False || style.sticky == True) {
-            return WASymbol;
-        }
-        if (isspace(r)) {
+        if (style.breaks != False && isspace(r)) {
             return WANewline;
         }
-        if (w->currentWord >= w->maxWidth || !haveBreak) {
+        if (haveBreak) {
+            return WABacktrack;
+        }
+        if (style.breaks != False && w->currentWord >= w->maxWidth) {
             return WASplit;
         }
-        return WABacktrack;
+        return WASymbol;
     }
 
     // Don't split after this symbols
@@ -76,22 +88,21 @@ Error WrapText(
         return write(obj, style, text);
     }
 
-    isize lastBreak = w->left < w->maxWidth ? 0 : -1;
-    if (style.sticky == True) {
-        lastBreak = -1;
-    }
-    
+    isize lastBreak = w->left < w->maxWidth && !w->noBreak ? 0 : -1;
+
     for (isize pos = 0; pos < text.len; ) {
         isize prev = pos;
         rune r = StrNextRune(text, &pos);
         i32 width = RuneMonoWidth(r);
 
         WrapAction wa = ingest(w, style, lastBreak != -1, r, width);
+        //Printf("%c (lastBreak = %d) -> %v\n", r, lastBreak, MkIface(WrapActionTI, &wa));
         switch (wa) {
         case WASymbol: {
             w->currentWord += width;
             w->left -= width;
             w->maxWord = MAX(w->maxWord, w->currentWord);
+            w->noBreak = true;
             break;
         }
         case WARemember: {
@@ -99,6 +110,7 @@ Error WrapText(
             w->currentWord = 0;
             lastBreak = pos;
             w->maxLine = MAX(w->maxLine, w->maxWidth - w->left);
+            w->noBreak = false;
             break;
         }
         case WABacktrack: {
@@ -110,6 +122,7 @@ Error WrapText(
             w->left = w->maxWidth;
             w->currentWord = 0;
             w->lines++;
+            w->noBreak = true;
             lastBreak = -1;
             break;
         }
@@ -127,6 +140,7 @@ Error WrapText(
             w->maxLine = MAX(w->maxLine, w->maxWidth - w->left);
             w->left = w->maxWidth;
             w->lines++;
+            w->noBreak = true;
             lastBreak = -1;
             break;
         }
@@ -139,6 +153,7 @@ Error WrapText(
             w->currentWord += width;
             w->maxWord = MAX(w->maxWord, w->currentWord);
             w->lines++;
+            w->noBreak = true;
             lastBreak = -1;
             break;
         }

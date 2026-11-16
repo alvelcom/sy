@@ -16,6 +16,8 @@ typedef struct {
     i32 maxWord;
     i32 left;        // for the current line: maxWidth - currently used
     i32 currentWord;
+
+    bool noBreak;
 } Wrapper;
 
 Error RichLinkAsText(RichText t, TextStyle style, Str url, Str text);

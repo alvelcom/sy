@@ -46,12 +46,14 @@ static Str argType(NodeExpr expr) {
         expr = expr.expand->expr;
     }
     if (expr.type == NConvert) {
-        if (StrEqual(expr.convert->fmt, S("bool"))) {
-            return EmptyStr;
-        }
         return expr.convert->fmt;
     }
     return EmptyStr;
+}
+
+static Str argTypeNoBool(NodeExpr expr) {
+    Str type = argType(expr);
+    return StrEqual(type, S("bool")) ? EmptyStr : type;
 }
 
 static Str argName(NodeExpr expr) {
@@ -74,40 +76,42 @@ static Error funcSynopsisInner(void *self, RichBlock b) {
     NodeFunc *f = help->func;
 
     for (i32 i = 0; i < f->opts.len; i++) {
-        TRY(ICALL(b, RichText->Text, NO_STYLE, i ? S("[") : S("[")));
+        TRY(ICALL(b, RichText->Text, NO_STYLE, S("[")));
 
         NodeOpt *opt = f->opts.a[i];
         for (i32 j = 0; j < opt->keys.len; j++) {
             TRY(RichPrint(
                 b,
-                NO_WRAP,
-                opt->keys.a[j],
+                NO_BREAK, opt->keys.a[j],
                 j + 1 == opt->keys.len ? S("") : S("|")
             ));
         }
         Str type = argType(opt->var);
-        if (type.len > 0) {
-            TRY(RichPrint(b, S(" ("), ITALIC, type, S(")] ")));
+        if (StrEqual(type, S("bool"))) {
+            TRY(RichPrint(b, S("]")));
+        } else if (type.len > 0) {
+            TRY(RichPrint(b, S(" ("), ITALIC, type, S(")]")));
         } else {
-            TRY(RichPrint(b, S("] ")));
+            TRY(RichPrint(b, S(" "), UNDERLINE, S("param"), S("]")));
         }
+        TRY(RichPrint(b, S(" ")));
     }
 
     for (i32 i = 0; i < f->groups.len; i++) {
         for (i32 j = 0; j < f->groups.a[i]->args.len; j++) {
             NodeArg *arg = f->groups.a[i]->args.a[j];
             if (arg->optional) {
-                TRY(RichPrint(b, S("[")));
+                TRY(RichPrint(b, NO_BREAK, S("[")));
             }
             Str type = argType(arg->var);
             if (type.len > 0) {
-                TRY(RichPrint(b, S("("), ITALIC, type, S(")")));
+                TRY(RichPrint(b, S("("), NO_BREAK, ITALIC, type, S(")")));
             }
-            TRY(RichPrint(b, UNDERLINE, argName(arg->var)));
+            TRY(RichPrint(b, UNDERLINE, NO_BREAK, argName(arg->var)));
             if (arg->optional) {
-                TRY(RichPrint(b, STICKY, S("]")));
+                TRY(RichPrint(b, NO_BREAK, S("]")));
             } else if (arg->var.type == NExpand) {
-                TRY(RichPrint(b, STICKY, S("...")));
+                TRY(RichPrint(b, NO_BREAK, S("...")));
             }
             TRY(RichPrint(b, S(" ")));
         }
@@ -154,13 +158,13 @@ static Error funcOptions(void *self, RichBlock b) {
         for (i32 j = 0; j < opt->keys.len; j++) {
             lens.a[i] += opt->keys.a[j].len + 1;
         }
-        Str type = argType(opt->var);
+        Str type = argTypeNoBool(opt->var);
         if (type.len > 0) {
             lens.a[i] += type.len + 2;
         }
     }
     QSORT(lens, i32Cmp, NULL);
-    i32 targetWidth = lens.a[lens.len * 8 / 10] + 4;
+    i32 targetWidth = MIN(LAST(lens), lens.a[lens.len * 8 / 10] + 4);
 
     i32 indent = 4;
     for (i32 i = 0; i < f->opts.len; i++) {
@@ -170,20 +174,22 @@ static Error funcOptions(void *self, RichBlock b) {
             width += opt->keys.a[j].len + 1;
             TRY(RichPrint(
                 b,
-                BOLD, NO_WRAP, opt->keys.a[j],
+                BOLD, NO_BREAK, opt->keys.a[j],
                 j + 1 == opt->keys.len ? S(" ") : S("|")
             ));
         }
-        Str type = argType(opt->var);
+
+        Str type = argTypeNoBool(opt->var);
         if (type.len > 0) {
             width += type.len + 2;
-            TRY(RichPrint(b, S("("), ITALIC, type, S(")")));
         }
-        if (width > targetWidth) {
-            TRY(RichPrint(b, S("\n")));
-        } else {
+        if (width < targetWidth) {
             TRY(RichPrint(b, F(.width = targetWidth-width), S("")));
         }
+        if (type.len > 0) {
+            TRY(RichPrint(b, S("("), ITALIC, type, S(")")));
+        }
+        TRY(RichPrint(b, width > targetWidth ? S("\n") : S(" ")));
 
         TRY(DumpInRichBlock(
             b,

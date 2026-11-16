@@ -68,9 +68,7 @@ typedef struct {
     Tri italic    : 2;
     Tri underline : 2;
     Tri monospace : 2;
-    Tri wrap      : 2; // default is true
-    Tri sticky    : 2;
-    Tri breaks    : 2;
+    Tri breaks    : 2; // breaks are on by default
 } TextStyle;
 TYPE_INFO_PROTO(TextStyle);
 
@@ -81,8 +79,6 @@ static always_inline TextStyle TextStyleJoin(TextStyle a, TextStyle b) {
         .italic    = TriJoin(a.italic, b.italic),
         .underline = TriJoin(a.underline, b.underline),
         .monospace = TriJoin(a.monospace, b.monospace),
-        .wrap      = TriJoin(a.wrap, b.wrap),
-        .sticky    = TriJoin(a.sticky, b.sticky),
         .breaks    = TriJoin(a.breaks, b.breaks),
     };
 }
@@ -129,17 +125,15 @@ END_INTERFACE
 #define BOLD      ((TextStyle){ .bold = True })
 #define ITALIC    ((TextStyle){ .italic = True })
 #define UNDERLINE ((TextStyle){ .underline = True })
-#define STICKY    ((TextStyle){ .sticky = True })
-#define NO_WRAP   ((TextStyle){ .wrap = False })
 #define NO_BREAK  ((TextStyle){ .breaks = False })
 
 #define BOOL_STYLE ((TextStyle){ .color = GREEN })
-#define NUM_STYLE  ((TextStyle){ .color = GREEN, .wrap = False })
+#define NUM_STYLE  ((TextStyle){ .color = GREEN, .breaks = False })
 #define NULL_STYLE ((TextStyle){ .color = BLUE })
 #define KEY_STYLE  ((TextStyle){ .color = OLIVE, })
-#define STR_STYLE  ((TextStyle){ .color = BLUE, .wrap = False })
-#define FMT_STYLE  ((TextStyle){ .sticky = True })
-#define INTERNAL_STYLE ((TextStyle){ .color = RED, .wrap = False })
+#define STR_STYLE  ((TextStyle){ .color = BLUE, .breaks = False })
+#define FMT_STYLE  ((TextStyle){ .breaks = False })
+#define INTERNAL_STYLE ((TextStyle){ .color = RED, .breaks = False })
 
 IMPLEMENT_PROTO(Style, IndentStyle, i32);
 
