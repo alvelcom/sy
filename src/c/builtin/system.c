@@ -19,6 +19,10 @@
 #include "vm/command.h"
 #include "vm/type_error.h"
 
+#if defined(__MACH__)
+extern char **environ;
+#endif
+
 static Error closeFDJob(void *self) {
     int fd = (intptr_t)self;
     if (close(fd)) {
