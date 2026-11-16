@@ -830,7 +830,10 @@ static NodeExpr escapeSequence(parser *p) {
     case 't': out = (Str){ escapes + (int)'\t',  1 }; break;
     case 'v': out = (Str){ escapes + (int)'\v',  1 }; break;
     case '\"':out = (Str){ escapes + (int)'\"',  1 }; break;
-    case '\\':out = (Str){ escapes + (int)'\\', 1 }; break;
+    case '\\':out = (Str){ escapes + (int)'\\',  1 }; break;
+    case '$': out = (Str){ escapes + (int)'$',   1 }; break;
+    case '{': out = (Str){ escapes + (int)'{',   1 }; break;
+    case '(': out = (Str){ escapes + (int)'(',   1 }; break;
     case 'x': {
         if (s.len != 4) {
             errorf(p, "\\x needs exactly two hex numbers");

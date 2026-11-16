@@ -326,6 +326,7 @@ static void consumeEscapeSequence(lexer *l) {
 
     case 'a': case 'b': case 'n': case 'r':
     case 't': case 'v': case '\"': case '\\':
+    case '$': case '{': case '(':
         add(l);
         emit(l, LEscaped);
         break;
@@ -356,6 +357,11 @@ static void consumeEscapeSequence(lexer *l) {
         }
         emit(l, LEscaped);
         break;
+
+    default:
+        add(l);
+        errorf(l, "Unknown escape sequence '\\%c'", cur(l));
+        emit(l, LEscaped);
     }
 }
 
