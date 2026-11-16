@@ -306,6 +306,9 @@ static Error makeArgsFrame(VM *vm, NodeExprs exprs, i32 elipsis) {
             VMArgsRestore(vm);
             return err;
         }
+        if (VType(v) == VNull) {
+            v = MkEmptyList;
+        }
 
         ValueTypeTab *tab = VTypeTab(v);
         if (expand && !VTabHasIndexTake(tab)) {
