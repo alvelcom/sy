@@ -94,6 +94,6 @@ CmdRouter Builtins = {
     }),
 };
 
-static void __attribute__(( constructor )) init() {
+void BuiltinsInit() {
     CmdRouterRehashRecursively(&Builtins);
 }

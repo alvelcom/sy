@@ -7,3 +7,5 @@
 
 extern Cmd CmdSystem;
 extern CmdRouter Builtins;
+
+void BuiltinsInit();

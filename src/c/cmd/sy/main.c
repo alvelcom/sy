@@ -7,6 +7,8 @@
 #include "core/defer.h"
 #include "core/reflection.h"
 
+#include "builtin/builtin.h"
+
 #include "cmd/sy/engine.h"
 #include "cmd/sy/sy.h"
 
@@ -57,6 +59,8 @@ int main(int argc, char *argv[], char *envp[]) {
     if (argc > 1) {
         args = makeArgs(&a, argc-1, &argv[1]);
     }
+
+    BuiltinsInit();
 
     Runtime runtime;
     InitRuntime(&runtime, environ);
