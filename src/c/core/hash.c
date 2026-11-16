@@ -23,7 +23,7 @@
 
 u128 HashSeed; 
 
-static void __attribute__(( constructor (200) )) init() {
+static void __attribute__(( constructor )) init() {
     getentropy(&HashSeed, sizeof(HashSeed));
 }
 
@@ -55,17 +55,8 @@ u128 PURE Hash128(u128 x, u128 chain) {
         return u8x16Cast_u128(vc);
     }
 #else
-#   define CASTAGNOLI 0x1EDC6F41
     u128 PURE HashCombine(u128 a, u128 b) {
-        u32x4 va = u128Cast_u32x4(a);
-        u32x4 vb = u128Cast_u32x4(b);
-        u32x4 out = {{
-            __builtin_crc32_data32(va.a[0], vb.a[1], CASTAGNOLI) ^ va.a[1] ^ vb.a[2],
-            __builtin_crc32_data32(va.a[1], vb.a[2], CASTAGNOLI) ^ va.a[2] ^ vb.a[3],
-            __builtin_crc32_data32(va.a[2], vb.a[3], CASTAGNOLI) ^ va.a[3] ^ vb.a[0],
-            __builtin_crc32_data32(va.a[3], vb.a[0], CASTAGNOLI) ^ va.a[0] ^ vb.a[1],
-        }};
-        return u32x4Cast_u128(out);
+        return Hash128(a, b);
     }
 #endif
 
