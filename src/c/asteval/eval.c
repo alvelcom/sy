@@ -184,14 +184,14 @@ static Error assignCmd(VM *vm, NodeAssign *assign) {
     defer { SinkRestoreState(&vm->out, &saved); }
     vm->out.imp = MkIface(CaptureSinkImp, &out->c);
     vm->out.arc = &out->arc.arc;
-    
+
     Error err = EvalCmd(vm, assign->rightCmd);
     ExValues right = CaptureFinalize(&out->c);
     if (err.tab) {
         MCleanAll(E2Ms(right));
         return err;
     }
-    
+
     return assignAssign(vm, assign, right);
 }
 
@@ -328,7 +328,7 @@ static Error makeArgsFrame(VM *vm, NodeExprs exprs, i32 elipsis) {
 
 static Error execClosRunner(VM *vm, ClosRunner *cr) {
     TRY(makeArgsFrame(vm, cr->exprs, cr->elipsis));
-    
+
     PUSH(Value, vm->fakePC) = cr->location;
     MemValues parent = vm->stack;
 
@@ -376,7 +376,7 @@ static Error execCmdRunner(VM *vm, CmdRunner *cr) {
         if (vm->stack.a != oldStack.a
             || vm->stack.len != oldStack.len
             || vm->stack.cap != oldStack.cap
-        ){ 
+        ){
             Value cmd = PackIface(cr->cmd);
             Panicf("stack check: %v messed up the stack", MkIface(ValueTI, &cmd));
         }
@@ -599,7 +599,7 @@ static Error forChain(VM *vm, NodeCmd chain, CONSUME Value current) {
 
 static Error for1Iterate(void *self, CONSUME Value v) {
     struct forIterator *it = self;
-    
+
     Error err = {};
     if (it->emptyChain) {
         err = matchBorrow(it->vm, it->f->vars[0], VBorrow(v));
@@ -675,7 +675,7 @@ static Error for1IterateBatch(struct forIterator *it, CONSUME Value batch) {
 
     isize len = VLen(batch);
     for (isize i = 0; i < len; i++) {
-        Value cur = VIndexTake(batch, i); 
+        Value cur = VIndexTake(batch, i);
         Error err = {};
         if (it->emptyChain) {
             err = matchBorrow(it->vm, expr, VBorrow(cur));
@@ -785,7 +785,7 @@ static Error if_(VM *vm, NodeIf *node) {
     if (err.tab) {
         return err;
     }
-    
+
     if (VType(v) != VBool && VType(v) != VNull) {
         defer { VRelease(v); }
         return enrich(
@@ -804,7 +804,7 @@ static Error while_(VM *vm, NodeWhile *node) {
         if (err.tab) {
             return err;
         }
-        
+
         if (VType(v) != VBool && VType(v) != VNull) {
             defer { VRelease(v); }
             return enrich(
@@ -1402,7 +1402,7 @@ static Value map(VM *vm, NodeMap *m) {
             MClean(&out);
             return PackIface(err);
         }
-        MSet(field, value); 
+        MSet(field, value);
     }
     return MTake(&out);
 }
@@ -1541,13 +1541,13 @@ static Value expression(VM *vm, NodeExpr expr) {
     case NBool:      return MkBool(expr.bool_->value);
     case NNil:       return MkNull;
     case NInlineExpr:return expression(vm, expr.inlineExpr->expr);
-    case NInlineCmd: return inlineCmd(vm, expr.inlineCmd->cmd); 
+    case NInlineCmd: return inlineCmd(vm, expr.inlineCmd->cmd);
     case NBinary:    return binary(vm, expr.binary);
     case NUnary:     return unary(vm, expr.unary);
     case NArray:     return array(vm, expr.array);
     case NMap:       return map(vm, expr.map);
     case NPath:      return MkIdentityAccessor();
-    case NSel: 
+    case NSel:
         return expr.sel->path ? path(vm, expr.sel) : selRead(vm, expr.sel);
     case NWord: {
         MemValue mem = {};
@@ -1711,7 +1711,7 @@ static Value selRead(VM *vm, NodeSel *sel) {
             return enrichValue(vm, selector.base->range, value);
         }
     }
-    
+
     if (value.borrow && !baseIsBorrowed) {
         value = VReference(value);
     }
@@ -1742,7 +1742,7 @@ static Error selUpdate(
     }
 
     MemValue _colons[cache.colons.len + 1]; // +1 is to avoid warning
-    MemValue *_refs[ cache.colons.len + 1]; 
+    MemValue *_refs[ cache.colons.len + 1];
     MemValues colonSaves   = {_colons, 0, cache.colons.len};
     MemValuePtrs colonRefs = {_refs,   0, cache.colons.len};
 
