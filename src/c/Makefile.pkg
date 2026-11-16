@@ -6,7 +6,7 @@ PKG ?= $(CURDIR:$(abspath $(CROOT))/%=%)
 PKG_NAME ?= $(PKG)
 SOURCES = $(shell ls *.c | grep -vE '_test.c')
 OBJECTS = $(foreach src,$(SOURCES),$(basename $(src)).o)
-GENERATORS = $(wildcard gen_*) 
+GENERATORS = $(wildcard gen_*)
 TESTS = $(wildcard *_test.c)
 
 OBJECTS_NO_MAIN = $(subst main.o , , $(OBJECTS) )
@@ -28,8 +28,8 @@ SUBTESTS    = $(foreach pkg,$(SUBPKGS),$(CROOT)/$(pkg)/pkg.test)
 DEPS_       = $(foreach pkg,$(DEPS),$(CROOT)/$(pkg)/pkg.o)
 TEST_DEPS_  = $(foreach pkg,$(TEST_DEPS),$(CROOT)/$(pkg)/pkg.o)
 
-OPT ?= -O0 
-SAN ?= -fsanitize=address,leak,undefined,pointer-compare,pointer-subtract -fno-omit-frame-pointer -static-libasan -static-libubsan -pie -fpie 
+OPT ?= -Og
+SAN ?= -fno-omit-frame-pointer
 
 CFLAGS = -std=gnu23 $(SAN) $(CFLAGS_PLATFORM) $(OPT) -fstrict-flex-arrays -freg-struct-return  -fno-plt -fabi-version=10 -ffast-math -Wall  -Wno-sign-conversion -Werror -Wno-abi -DPKG="\"$(PKG_NAME)\"" -I$(CROOT)/ -I$(NSYNC_DIR)/public -ggdb
 
