@@ -1897,6 +1897,30 @@ static Error muteModCmd(void *self, VM *vm) {
     return err;
 }
 
+static Error noErrModCmd(void *self, VM *vm) {
+    MuteMod *mod = self;
+
+    Sink savedErr = {};
+    SinkSaveState(&vm->err, &savedErr);
+    defer { SinkRestoreState(&vm->err, &savedErr); }
+
+    Error err = ICALL(mod->cmd, Run, vm);
+    vm->err.pending.len = 0;
+    return err;
+}
+
+static Error noOutModCmd(void *self, VM *vm) {
+    MuteMod *mod = self;
+
+    Sink savedOut = {};
+    SinkSaveState(&vm->out, &savedOut);
+    defer { SinkRestoreState(&vm->out, &savedOut); }
+
+    Error err = ICALL(mod->cmd, Run, vm);
+    vm->out.pending.len = 0;
+    return err;
+}
+
 static Error timeModCmd(void *self, VM *vm) {
     TimeMod *mod = self;
 
@@ -1941,6 +1965,59 @@ static Error tryModCmd(void *self, VM *vm) {
     return SinkPut(&vm->out, ErrorToValue(vm, err));
 }
 
+static Error okModCmd(void *self, VM *vm) {
+    OKMod *mod = self;
+
+    bool result;
+
+    {
+        Sink savedOut = {}, savedErr = {};
+        SinkSaveState(&vm->out, &savedOut);
+        SinkSaveState(&vm->err, &savedErr);
+        defer {
+            SinkRestoreState(&vm->out, &savedOut);
+            SinkRestoreState(&vm->err, &savedErr);
+        }
+
+        Error err = ICALL(mod->cmd, Run, vm);
+        vm->out.pending.len = 0;
+        vm->err.pending.len = 0;
+
+        result = err.tab == NULL;
+
+        if (err.tab) {
+            FREE(err);
+        }
+    }
+    return SinkPut(&vm->out, MkBool(result));
+}
+
+static Error failsModCmd(void *self, VM *vm) {
+    FailsMod *mod = self;
+
+    bool result;
+    {
+        Sink savedOut = {}, savedErr = {};
+        SinkSaveState(&vm->out, &savedOut);
+        SinkSaveState(&vm->err, &savedErr);
+        defer {
+            SinkRestoreState(&vm->out, &savedOut);
+            SinkRestoreState(&vm->err, &savedErr);
+        }
+
+        Error err = ICALL(mod->cmd, Run, vm);
+        vm->out.pending.len = 0;
+        vm->err.pending.len = 0;
+
+        result = err.tab != NULL;
+
+        if (err.tab) {
+            FREE(err);
+        }
+    }
+    return SinkPut(&vm->out, MkBool(result));
+}
+
 IMPLEMENT(Cmd, HelpMod)
     .Run = helpModCmd,
 END_IMPLEMENT
@@ -1949,13 +2026,25 @@ IMPLEMENT(Cmd, IgnoreMod)
 END_IMPLEMENT
 IMPLEMENT(Cmd, MergeMod)
     .Run = mergeModCmd,
-END_IMPLEMENT    
+END_IMPLEMENT
 IMPLEMENT(Cmd, MuteMod)
     .Run = muteModCmd,
+END_IMPLEMENT
+IMPLEMENT(Cmd, NoErrMod)
+    .Run = noErrModCmd,
+END_IMPLEMENT
+IMPLEMENT(Cmd, NoOutMod)
+    .Run = noOutModCmd,
 END_IMPLEMENT
 IMPLEMENT(Cmd, TimeMod)
     .Run = timeModCmd,
 END_IMPLEMENT
 IMPLEMENT(Cmd, TryMod)
     .Run = tryModCmd,
-END_IMPLEMENT    
+END_IMPLEMENT
+IMPLEMENT(Cmd, OKMod)
+    .Run = okModCmd,
+END_IMPLEMENT
+IMPLEMENT(Cmd, FailsMod)
+    .Run = failsModCmd,
+END_IMPLEMENT

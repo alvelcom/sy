@@ -24,7 +24,18 @@
 #include "asteval/pass.h"
 
 const Strs SyModifiers = CONST_SLICE(Strs,
-     S("help"), S("ignore"), S("merge"), S("mute"), S("time"), S("try")
+     S("help"),
+
+     S("ignore!"),
+     S("merge!"),
+     S("mute!"),
+     S("noerr!"),
+     S("noout!"),
+     S("time!"),
+     S("try!"),
+
+     S("ok?"),
+     S("fails?"),
 );
 
 struct pass {
@@ -1254,25 +1265,41 @@ static Cmd modifyCmd(Arena *a, Strs mods, Cmd cmd) {
         ARENA_NEW(a, HelpMod, out) { cmd };
         return MkIface(HelpModCmd, out);
     }
-    if (StrEqual(head, S("ignore"))) {
+    if (StrEqual(head, S("ignore!"))) {
         ARENA_NEW(a, IgnoreMod, out) { cmd };
         return MkIface(IgnoreModCmd, out);
     }
-    if (StrEqual(head, S("merge"))) {
+    if (StrEqual(head, S("merge!"))) {
         ARENA_NEW(a, MergeMod, out) { cmd };
         return MkIface(MergeModCmd, out);
     }
-    if (StrEqual(head, S("mute"))) {
+    if (StrEqual(head, S("mute!"))) {
         ARENA_NEW(a, MuteMod, out) { cmd };
         return MkIface(MuteModCmd, out);
     }
-    if (StrEqual(head, S("time"))) {
+    if (StrEqual(head, S("noerr!"))) {
+        ARENA_NEW(a, NoErrMod, out) { cmd };
+        return MkIface(NoErrModCmd, out);
+    }
+    if (StrEqual(head, S("noout!"))) {
+        ARENA_NEW(a, NoOutMod, out) { cmd };
+        return MkIface(NoOutModCmd, out);
+    }
+    if (StrEqual(head, S("time!"))) {
         ARENA_NEW(a, TimeMod, out) { cmd };
         return MkIface(TimeModCmd, out);
     }
-    if (StrEqual(head, S("try"))) {
+    if (StrEqual(head, S("try!"))) {
         ARENA_NEW(a, TryMod, out) { cmd };
         return MkIface(TryModCmd, out);
+    }
+    if (StrEqual(head, S("ok?"))) {
+        ARENA_NEW(a, OKMod, out) { cmd };
+        return MkIface(OKModCmd, out);
+    }
+    if (StrEqual(head, S("fails?"))) {
+        ARENA_NEW(a, FailsMod, out) { cmd };
+        return MkIface(FailsModCmd, out);
     }
 
     Panicf("unknown modifier %q", head);

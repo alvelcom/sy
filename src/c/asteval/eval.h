@@ -48,20 +48,32 @@ typedef struct { Cmd cmd; } HelpMod;
 typedef struct { Cmd cmd; } IgnoreMod;
 typedef struct { Cmd cmd; } MergeMod;
 typedef struct { Cmd cmd; } MuteMod;
+typedef struct { Cmd cmd; } NoErrMod;
+typedef struct { Cmd cmd; } NoOutMod;
 typedef struct { Cmd cmd; } TimeMod;
 typedef struct { Cmd cmd; } TryMod;
+typedef struct { Cmd cmd; } OKMod;
+typedef struct { Cmd cmd; } FailsMod;
 TYPE_INFO_PROTO(HelpMod);
 TYPE_INFO_PROTO(IgnoreMod);
 TYPE_INFO_PROTO(MuteMod);
+TYPE_INFO_PROTO(NoErrMod);
+TYPE_INFO_PROTO(NoOutMod);
 TYPE_INFO_PROTO(MergeMod);
 TYPE_INFO_PROTO(TimeMod);
 TYPE_INFO_PROTO(TryMod);
+TYPE_INFO_PROTO(OKMod);
+TYPE_INFO_PROTO(FailsMod);
 IMPLEMENT_PROTO(Cmd, HelpModCmd, HelpMod);
 IMPLEMENT_PROTO(Cmd, IgnoreModCmd, IgnoreMod);
 IMPLEMENT_PROTO(Cmd, MergeModCmd, MergeMod);
 IMPLEMENT_PROTO(Cmd, MuteModCmd, MuteMod);
+IMPLEMENT_PROTO(Cmd, NoErrModCmd, NoErrMod);
+IMPLEMENT_PROTO(Cmd, NoOutModCmd, NoOutMod);
 IMPLEMENT_PROTO(Cmd, TimeModCmd, TimeMod);
 IMPLEMENT_PROTO(Cmd, TryModCmd, TryMod);
+IMPLEMENT_PROTO(Cmd, OKModCmd, OKMod);
+IMPLEMENT_PROTO(Cmd, FailsModCmd, FailsMod);
 
 typedef struct {
     i32s copyStack; // 1. allocate stack and copy this heap frames

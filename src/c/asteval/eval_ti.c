@@ -29,12 +29,28 @@ TYPE_INFO_FIELDS(MuteMod)
     TIFIELD(MuteMod, cmd, &InterfaceTI),
 END_TYPE_INFO_FIELDS
 
+TYPE_INFO_FIELDS(NoErrMod)
+    TIFIELD(NoErrMod, cmd, &InterfaceTI),
+END_TYPE_INFO_FIELDS
+
+TYPE_INFO_FIELDS(NoOutMod)
+    TIFIELD(NoOutMod, cmd, &InterfaceTI),
+END_TYPE_INFO_FIELDS
+
 TYPE_INFO_FIELDS(TimeMod)
     TIFIELD(TimeMod, cmd, &InterfaceTI),
 END_TYPE_INFO_FIELDS
 
 TYPE_INFO_FIELDS(TryMod)
     TIFIELD(TryMod, cmd, &InterfaceTI),
+END_TYPE_INFO_FIELDS
+
+TYPE_INFO_FIELDS(OKMod)
+    TIFIELD(OKMod, cmd, &InterfaceTI),
+END_TYPE_INFO_FIELDS
+
+TYPE_INFO_FIELDS(FailsMod)
+    TIFIELD(FailsMod, cmd, &InterfaceTI),
 END_TYPE_INFO_FIELDS
 
 TYPE_INFO_FIELDS(PipeRunner)
