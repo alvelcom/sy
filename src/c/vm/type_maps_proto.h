@@ -2,7 +2,7 @@
 /* type_maps.c:72:NF */ extern Error vGenericMapToJSON (Value in, Writer w);
 /* type_maps.c:126:NF */ extern Error vGenericMapFormat (Value in, struct Format fmt, Writer w);
 /* type_maps.c:161:NF */ extern Error vGenericMapPretty (Value in, RichBlock b);
-/* type_maps.c:184:NF */ extern _Bool vGenericMapEqual (Value a, Value b);
+/* type_maps.c:184:NF */ extern bool vGenericMapEqual (Value a, Value b);
 /* type_maps.c:201:NF */ extern Value vGenericMapEq (Zone *, Value a, Value b);
 /* type_maps.c:205:NF */ extern Value vGenericMapNEq (Zone *, Value a, Value b);
 /* type_maps.c:210:NF */ extern void MMapSet (Zone *z, MemValue *map, Value key, Value val);

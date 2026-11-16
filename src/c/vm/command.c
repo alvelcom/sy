@@ -115,7 +115,7 @@ static Error routerRun(void *self, VM *vm) {
     if (vm->argstack.len == 0) {
         if (!cm->default_.tab) {
             VMArgsRestore(vm);
-            return Errorf("cmd", "%s: need a subcommand name");
+            return Errorf("cmd", "%s: need a subcommand name", cm->name);
         }
         return ICALL(cm->default_, Run, vm);
     }
@@ -136,17 +136,11 @@ static Error routerRun(void *self, VM *vm) {
     Str first = VStrRef(&top->v);
     u32 hash = HashStr(first);
 
-    for (i32 i = 0; i < cm->cmds.len; i++) {
-        CmdName *n = &cm->cmds.a[i];
-        if (likely(cm->hashes.a[i] != hash)) {
-            continue;
-        }
-
-        if (StrEqual(first, n->name)) {
-            MClean(top);
-            vm->argstack.len--;
-            RETURN_TAILCALL(n->cmd, Run, vm);
-        }
+    CmdName *n = CmdRouterFindNoRec(cm, hash, first);
+    if (n != NULL) {
+        MClean(top);
+        vm->argstack.len--;
+        RETURN_TAILCALL(n->cmd, Run, vm);
     }
 
     if (StrEqual(first, S("--help")) || StrEqual(first, S("-h"))) {
