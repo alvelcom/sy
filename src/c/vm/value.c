@@ -379,11 +379,12 @@ i8 VCompareBy(struct VCompareBy *cmp, Value a, Value b) {
 
     for (i32 i = 0; i < cmp->pathes.len; i++) {
         Value path = VBorrow(cmp->pathes.a[i]);
-        a = VFollow(cmp->vm, a, path);
-        b = VFollow(cmp->vm, b, path);
+        Value va = VFollow(cmp->vm, a, path);
+        Value vb = VFollow(cmp->vm, b, path);
+        defer { VRelease(va); VRelease(vb); }
 
-        Error errA = AS(a, Error);
-        Error errB = AS(b, Error);
+        Error errA = AS(va, Error);
+        Error errB = AS(vb, Error);
         if (errA.tab || errB.tab) {
             i8 res = CMP((i8)!!errA.tab, (i8)!!errB.tab);
             FREE(errA);
@@ -391,7 +392,7 @@ i8 VCompareBy(struct VCompareBy *cmp, Value a, Value b) {
             return res;
         }
 
-        i8 res = VCompare(a, b);
+        i8 res = VCompare(va, vb);
         if (res == 0) {
             continue;
         }
@@ -942,7 +943,7 @@ Value VStrSlice(Value CONSUME v, i32 begin, i32 end) {
     assert(begin <= end);
 
     if (likely(end - begin <= IStrMaxLen)) {
-        VRelease(v);
+        defer { VRelease(v); }
         return MkStr(NULL, StrSlice(VStrRef(&v), begin, end));
     }
 
