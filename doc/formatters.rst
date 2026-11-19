@@ -49,18 +49,39 @@ Basic Types
      * - :at:`runes`
        - concat list of :type:`string`
 
-     * - :colon:`shlex`
-       - convert a POSIX shell command :type:`string` to a list of :type:`string`
-
-     * - :at:`shlex`
-       - convert a list of :type:`string` to a POSIX shell command
-
      * - :colon:`str`
        - must be a :type:`string`
 
      * - :at:`str`
        - must be a :type:`string`
 
+Micro Formats
+-------------
+
+.. container:: full-width-table
+
+   .. list-table::
+     :widths: 20 80
+
+     * - :colon:`ip`
+       - parse string as IP address
+     * - :at:`ip`
+       - convert IP address to a string
+
+     * - :colon:`ipnet`
+       - parse string as IP network (IP/netsize)
+     * - :at:`ipnet`
+       - convert IP network to a string
+
+     * - :colon:`semver`
+       - parse string as a semantic version
+     * - :at:`semver`
+       - convert semantic version type to a string
+
+     * - :colon:`shlex`
+       - convert a POSIX shell command :type:`string` to a list of :type:`string`
+     * - :at:`shlex`
+       - convert a list of :type:`string` to a POSIX shell command
 
 Formats
 -------
@@ -186,24 +207,4 @@ Datetime
       * - | :at:`utc`
           | :at:`local`
         - represent :type:`date` as a string
-
-IP
---
-
-
-.. container:: full-width-table
-
-   .. list-table::
-     :widths: 20 80
-
-     * - :colon:`ip`
-       - parse string as IP address
-     * - :at:`ip`
-       - convert IP address to a string
-
-     * - :colon:`ipnet`
-       - parse string as IP network (IP/netsize)
-     * - :at:`ipnet`
-       - convert IP network to a string
-
 
