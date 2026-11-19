@@ -27,13 +27,14 @@ const duration nanosecondDur = Nanosecond;
 IMPLEMENT_PROTO(Cmd, FromSingleBoolCmd,    Empty);
 IMPLEMENT_PROTO(Cmd, FromSingleCSVCmd,     Empty);
 IMPLEMENT_PROTO(Cmd, FromSingleColumnsCmd, Empty);
-IMPLEMENT_PROTO(Cmd, FromSingleShLexCmd,   Empty);
 IMPLEMENT_PROTO(Cmd, FromSingleFloatCmd,   Empty);
-IMPLEMENT_PROTO(Cmd, FromSingleIntCmd,     Empty);
 IMPLEMENT_PROTO(Cmd, FromSingleIPCmd,      Empty);
 IMPLEMENT_PROTO(Cmd, FromSingleIPNetCmd,   Empty);
+IMPLEMENT_PROTO(Cmd, FromSingleIntCmd,     Empty);
 IMPLEMENT_PROTO(Cmd, FromSingleJSONCmd,    Empty);
 IMPLEMENT_PROTO(Cmd, FromSingleRunesCmd,   Empty);
+IMPLEMENT_PROTO(Cmd, FromSingleSemVerCmd,  Empty);
+IMPLEMENT_PROTO(Cmd, FromSingleShLexCmd,   Empty);
 IMPLEMENT_PROTO(Cmd, FromSingleTimeCmd,    TimeZone);
 
 IMPLEMENT_PROTO(Cmd, FromSingleDurationCmd, Empty);
@@ -50,6 +51,7 @@ static const CmdName fromSingle[] = {
     { S("ipnet"), MkIfaceUnqual(FromSingleIPNetCmd, EMPTY) },
     { S("json"),  MkIfaceUnqual(FromSingleJSONCmd,  EMPTY) },
     { S("runes"), MkIfaceUnqual(FromSingleRunesCmd, EMPTY) },
+    { S("semver"),MkIfaceUnqual(FromSingleSemVerCmd,EMPTY) },
     { S("shlex"), MkIfaceUnqual(FromSingleShLexCmd, EMPTY) },
 
     { S("time"),  MkIface(FromSingleTimeCmd, (TimeZone *)NULL) },
@@ -108,16 +110,17 @@ CmdRouter FromRouter = MK_CMD_ROUTER("from", "convert from a type", from, {});
 /*
  * to single
  */
-IMPLEMENT_PROTO(Cmd, ToSingleBoolCmd,  Empty);
-IMPLEMENT_PROTO(Cmd, ToSingleCSVCmd,   Empty);
-IMPLEMENT_PROTO(Cmd, ToSingleShLexCmd, Empty);
-IMPLEMENT_PROTO(Cmd, ToSingleFloatCmd, Empty);
-IMPLEMENT_PROTO(Cmd, ToSingleIntCmd,   Empty);
-IMPLEMENT_PROTO(Cmd, ToSingleIPCmd,    Empty);
-IMPLEMENT_PROTO(Cmd, ToSingleIPNetCmd, Empty);
-IMPLEMENT_PROTO(Cmd, ToSingleJSONCmd,  Empty);
-IMPLEMENT_PROTO(Cmd, ToSingleRunesCmd, Empty);
-IMPLEMENT_PROTO(Cmd, ToSingleTimeCmd,  TimeZone);
+IMPLEMENT_PROTO(Cmd, ToSingleBoolCmd,   Empty);
+IMPLEMENT_PROTO(Cmd, ToSingleCSVCmd,    Empty);
+IMPLEMENT_PROTO(Cmd, ToSingleFloatCmd,  Empty);
+IMPLEMENT_PROTO(Cmd, ToSingleIPCmd,     Empty);
+IMPLEMENT_PROTO(Cmd, ToSingleIPNetCmd,  Empty);
+IMPLEMENT_PROTO(Cmd, ToSingleIntCmd,    Empty);
+IMPLEMENT_PROTO(Cmd, ToSingleJSONCmd,   Empty);
+IMPLEMENT_PROTO(Cmd, ToSingleRunesCmd,  Empty);
+IMPLEMENT_PROTO(Cmd, ToSingleSemVerCmd, Empty);
+IMPLEMENT_PROTO(Cmd, ToSingleShLexCmd,  Empty);
+IMPLEMENT_PROTO(Cmd, ToSingleTimeCmd,   TimeZone);
 
 IMPLEMENT_PROTO(Cmd, ToSingleDurationCmd, Empty);
 IMPLEMENT_PROTO(Cmd, ToSingleDurationUnitCmd, duration);
@@ -133,6 +136,7 @@ static const CmdName toSingle[] = {
     { S("ipnet"), MkIface(ToSingleIPNetCmd, EMPTY) },
     { S("json"),  MkIface(ToSingleJSONCmd,  EMPTY) },
     { S("runes"), MkIface(ToSingleRunesCmd, EMPTY) },
+    { S("semver"),MkIface(ToSingleSemVerCmd,EMPTY) },
     { S("shlex"), MkIface(ToSingleShLexCmd, EMPTY) },
 
     { S("time"),  MkIface(ToSingleTimeCmd, (TimeZone *)NULL) },

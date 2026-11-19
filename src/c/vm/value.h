@@ -120,6 +120,8 @@ typedef enum ValueType {
     VIP,   // IPv4 is VTPlain, IPv6 is VTRef
     VIPNet,
 
+    VVersion,
+
     VError,
     VStaticError,
 
@@ -493,6 +495,7 @@ static inline bool VZero(Value in) {
 }
 bool VTabHasLen(const ValueTypeTab *tab);
 bool VTabHasIndexTake(const ValueTypeTab *tab);
+bool VTabHasEqual(const ValueTypeTab *tab);
 bool VTabHasCompare(const ValueTypeTab *tab);
 
 #define MkNull     ((Value){})

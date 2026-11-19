@@ -37,43 +37,44 @@ typedef struct __attribute__((aligned (16))) u128 {
 #define MAX_OF(v) _Generic((v),     \
     LONG_XSIZE(isize: INT64_MAX,)   \
     LONG_XSIZE(usize: SIZE_MAX,)    \
-    i8:    INT8_MAX,                \
-    u8:   UINT8_MAX,                \
-    i16:  INT16_MAX,                \
-    u16: UINT16_MAX,                \
-    i32:  INT32_MAX,                \
-    u32: UINT32_MAX,                \
-    i64:  INT64_MAX,                \
-    u64: UINT64_MAX                 \
+    i8:  (u64)  INT8_MAX,           \
+    u8:  (u64) UINT8_MAX,           \
+    i16: (u64) INT16_MAX,           \
+    u16: (u64)UINT16_MAX,           \
+    i32: (u64) INT32_MAX,           \
+    u32: (u64)UINT32_MAX,           \
+    i64: (u64) INT64_MAX,           \
+    u64: (u64)UINT64_MAX            \
 )
 
 #define MIN_OF(v) _Generic((v),     \
     LONG_XSIZE(isize: INT64_MIN,)   \
-    LONG_XSIZE(usize: 0,)           \
-    i8:  INT8_MIN,                  \
-    u8:  0,                         \
-    i16: INT16_MIN,                 \
-    u16: 0,                         \
-    i32: INT32_MIN,                 \
-    u32: 0,                         \
-    i64: INT64_MIN,                 \
-    u64: 0                          \
+    LONG_XSIZE(usize: (i64)0,)      \
+    i8:  (i64)INT8_MIN,             \
+    u8:  (i64)0,                    \
+    i16: (i64)INT16_MIN,            \
+    u16: (i64)0,                    \
+    i32: (i64)INT32_MIN,            \
+    u32: (i64)0,                    \
+    i64: (i64)INT64_MIN,            \
+    u64: (i64)0                     \
 )
 
-#define CONVERT_INTEGER(value, targetType) ({           \
-    auto _ci_value = (value);                           \
-    targetType _ci_result;                              \
-    if (unlikely(                                       \
-        MIN_OF(_ci_result) > _ci_value ||               \
-        MAX_OF(_ci_result) < _ci_value                  \
-    )) {                                                \
-        PANICF(                                         \
-            "%q's value %ld can't be converted to ",    \
-            S(#value), (i64)_ci_value, S(#targetType)   \
-        );                                              \
-    }                                                   \
-    _ci_result = (targetType)_ci_value;                 \
-    _ci_result;                                         \
+#define CONVERT_INTEGER(value, targetType) ({               \
+    auto _ci_value = (value);                               \
+    targetType _ci_result;                                  \
+    if (unlikely(                                           \
+        (_ci_value > 0 && MAX_OF(_ci_result) < _ci_value)   \
+        ||                                                  \
+        (_ci_value < 0 && MIN_OF(_ci_result) > _ci_value)   \
+    )) {                                                    \
+        PANICF(                                             \
+            "`%s` value %ld can't be converted to %s",      \
+            S(#value), (i64)_ci_value, S(#targetType)       \
+        );                                                  \
+    }                                                       \
+    _ci_result = (targetType)_ci_value;                     \
+    _ci_result;                                             \
 })
 
 #define I8(value)    CONVERT_INTEGER(value, i8)

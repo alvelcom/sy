@@ -18,6 +18,7 @@
 #include "vm/type_numbers_proto.h"
 #include "vm/type_ranges_proto.h"
 #include "vm/type_table_proto.h"
+#include "vm/type_version_proto.h"
 
 // vim: nowrap
 
@@ -114,6 +115,9 @@ static i8 compareDefault(Value a, Value b) {
 }
 bool VTabHasCompare(const ValueTypeTab *tab) {
     return tab && tab->Compare != compareTrap;
+}
+bool VTabHasEqual(const ValueTypeTab *tab) {
+    return tab && tab->Equal != equalDefault;
 }
 
 static Value indexTrap(Value CONSUME in, Value index) { 
@@ -283,6 +287,16 @@ static const ValueTypeTab valueTypes[] = {
         .Pretty = vIPNetPretty,
         .Compare = compareDefault,
         .In = vIPNetIn,
+    ),
+
+    [VVersion] = ValueTypeTabWithDefaults(
+        .name = S("Version"),
+        .Hash = vVersionHash,
+        .Format = vVersionFormat,
+        .ToJSON = vVersionToJSON,
+        .Pretty = vVersionPretty,
+        .Compare = vVersionCompare,
+        .Index = vVersionIndex,
     ),
 
     [VRow] = ValueTypeTabWithDefaults(

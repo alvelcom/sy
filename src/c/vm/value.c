@@ -289,7 +289,11 @@ bool VEqual(Value a, Value b) {
     ValueType typeA = VType(a);
     ValueType typeB = VType(b);
     if (typeA == typeB) {
-        return VTypeTab(a)->Equal(a, b);
+        const ValueTypeTab *tab = VTypeTab(a);
+        if (!VTabHasEqual(tab) && VTabHasCompare(tab)) {
+            return tab->Compare(a, b) == 0;
+        } 
+        return tab->Equal(a, b);
     }
 
     BinOperation bin = LookupBinOperaton(OEq, typeA, typeB);
