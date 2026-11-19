@@ -49,7 +49,7 @@ menu.html: menu.rst sitemap.json
 web/index.html: bits/examples.rst
 
 sitemap.json:
-	sy gen-graph.sy
+	sy ./gen-graph.sy
 
 web/style.css: style.css
 	cp $< $@

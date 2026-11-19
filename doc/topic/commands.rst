@@ -171,10 +171,10 @@ parser checks the left most symbols:
     :sym:`$` :sym:`"` :sym:`'` :sym:`[` :sym:`(` :sym:`{`.
 * otherwise, it's a bareword.
 
-``time`` Modifier
------------------
+``time!`` Modifier
+------------------
 
-:builtin:`time` executes a provided command and reports execution statistics:
+:builtin:`time!` executes a provided command and reports execution statistics:
 
 * ``real`` time taken to execute the command.
 * ``userCPU`` is how much CPU time was spent by the command, it can be bigger
@@ -186,63 +186,84 @@ parser checks the left most symbols:
 
 .. code::
 
-    >> time sleep 1
+    >> time! sleep 1
     { real: 1.008347:s, userCPU: 2.724:ms, systemCPU: 3.652:ms, execs: 1 }
 
 This output can be captured in a standard assignment:
 
 .. code::
 
-    >> $a, $b, $time := time put 1 2
+    >> $a, $b, $time := time! put 1 2
     >> print A=$a B=$b time=$time
     A=1 B=2 time={ real: 21.32:µs, userCPU: 0:s, systemCPU: 0:s, execs: 0 }
     >> put $time.real
     21.32:µs
 
-``ignore`` Modifier
--------------------
+``ignore!`` Modifier
+--------------------
 
-:builtin:`ignore` executes a provided command, while redirecting error stream
-to ``/dev/null`` and silencing all errors.
+:builtin:`ignore!` executes a provided command, while the error stream is discarded
+(redirected to ``/dev/null`` for external commands) and all errors are silenced.
 
 .. code::
 
-    $lines... := ignore cat maybe-exists.txt
+    $lines... := ignore! cat maybe-exists.txt
 
 ``$lines`` will be ``[]``, if file doesn't exist, otherwise it will contain a
 list of its lines.
 
+``merge!`` Modifier
+-------------------
 
-``mute`` Modifier
------------------
+:builtin:`merge!` redirects the error stream into the output stream.
 
-:builtin:`mute` executes a provided command, while redirecting both output and
-error streams to ``/dev/null``:
+
+``mute!`` Modifier
+------------------
+
+:builtin:`mute!` executes a provided command, while discarding both output and
+error streams:
 
 .. code::
 
-    mute apt update
+    mute! apt update
 
 It does not, however, silence errors: in the example above, if ``apt update``
-exits with non-zero exit code, it will cause a panic.
+exits with a non-zero exit code, it will cause a panic.
 
-``try`` Modifier
-----------------
+:builtin:`noout!` and :builtin:`noerr!` are more granular than ``mute!``:
+``noout!`` discards the output stream, while ``noerr!`` discards the error
+stream.
 
-:builtin:`try` executes a provided command, captures its error or exit code,
+``try!`` Modifier
+-----------------
+
+:builtin:`try!` executes a provided command, captures its error or exit code,
 and appends to the output stream after the command output:
 
 .. code::
   
-    $lines..., $err := try cat counter.txt
+    $lines..., $err := try! cat counter.txt
     if $err != null {
         print 0 > counter.txt
         $lines = ["0"]
     }
    
 It's guaranteed that, if no error occurred or if an external program exited
-with 0 exit code, the captured error will be :word:`null`. ``try`` is
-experimental and most likely will be revised.
+with 0 exit code, the captured error will be :word:`null`.
+
+``ok?`` and ``fails?`` Modifiers
+--------------------------------
+
+:builtin:`ok?` and :builtin:`fails?` both execute a provided command, discard
+its output and error streams, and examine exit code: ``ok?`` return true, when
+command succeeds, otherwise it returns false, ``fails?`` returns the opposite.
+
+.. code::
+
+    if (fails? clang -v) {
+        panic "clang is not installed"
+    }
 
 ``wrap`` and ``defer``
 ----------------------
@@ -257,17 +278,22 @@ Grammar
 .. code::
 
     <commandMode>
-        = <command> # first symbols must comply with rules above
+        = <command> # first symbols must comply with the rules above
         | run   <command>
         | defer <command>
         | wrap  <command>
 
     <command>
         = <commandName> <args>*
-        | time   <command>
-        | ignore <command>
-        | mute   <command>
-        | try    <command>
+        | ignore! <command>
+        | merge!  <command>
+        | mute!   <command>
+        | noerr!  <command>
+        | noout!  <command>
+        | time!   <command>
+        | try!    <command>
+        | ok?     <command>
+        | fails?  <command>
 
 See Also
 --------
