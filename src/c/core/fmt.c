@@ -467,6 +467,9 @@ Error FVPrintf(Writer w, const char *restrict fmt, va_list ap) {
                     Str s = va_arg(ap, Str);
                     out = StrToBytes(s);
                 }
+                if (out.len == -1) {
+                    out = B("<invalid string>");
+                }
 
                 Bytes tmpBuf = {};
                 defer { free(tmpBuf.a); }
