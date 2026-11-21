@@ -3,6 +3,7 @@ TARGETS = $(shell ls {word,topic,tutorial}/*.rst \
 		  | sed -E 's,^(.*).rst,web/\1.html,')
 ROOT =					\
 	web/singlepage.html \
+	web/singlepage.md   \
 	web/index.html 		\
 	web/formatters.html
 
@@ -19,9 +20,12 @@ clean:
 $(DIRS):
 	mkdir -p $@
 
-PANDOC = pandoc \
-	--standalone                    								\
-	--template template.html        								\
+PANDOC = pandoc 													\
+	 --standalone 													\
+	 --template template.html										\
+	 $(PANDOC_OPTS)
+
+PANDOC_OPTS = \
 	--lua-filter filter.lua											\
 	-M lang=en														\
 	-M source="$<"													\
@@ -33,6 +37,12 @@ web/index.html: index.rst template.html web web/style.css
 
 web/singlepage.html: singlepage.rst template.html style.css web/font.css
 	$(PANDOC) 							\
+		-M single-page=true				\
+		--toc=true						\
+		-o $@ $<
+
+web/singlepage.md: singlepage.rst template.html style.css web/font.css
+	pandoc $(PANDOC_OPTS)				\
 		-M single-page=true				\
 		--toc=true						\
 		-o $@ $<
