@@ -28,7 +28,7 @@ SUBTESTS    = $(foreach pkg,$(SUBPKGS),$(CROOT)/$(pkg)/pkg.test)
 DEPS_       = $(foreach pkg,$(DEPS),$(CROOT)/$(pkg)/pkg.o)
 TEST_DEPS_  = $(foreach pkg,$(TEST_DEPS),$(CROOT)/$(pkg)/pkg.o)
 
-OPT ?= -Og
+OPT ?= -O0
 SAN ?= -fno-omit-frame-pointer
 
 CFLAGS = -std=gnu23 $(SAN) $(CFLAGS_PLATFORM) $(OPT) -fstrict-flex-arrays -freg-struct-return  -fno-plt -fabi-version=10 -ffast-math -Wall  -Wno-sign-conversion -Werror -Wno-abi -DPKG="\"$(PKG_NAME)\"" -I$(CROOT)/ -I$(NSYNC_DIR)/public -ggdb
