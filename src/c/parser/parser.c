@@ -213,6 +213,31 @@ static bool hasPrefix(parser *p, Str expected) {
     );
 }
 
+#define CONSUME_ALL(p, ...)                             \
+    do {                                                \
+        enum Lex lexTypes[] = { __VA_ARGS__ };          \
+        consumeAll(p, ARRAY_LEN(lexTypes), lexTypes);   \
+    } while (0)
+
+// consumeAll(p, 2, LComment, LNewline) will consume all upcoming lexems of
+// the specified types
+static void consumeAll(parser *p, int n, enum Lex types[n]) {
+    while (!eof(p)) {
+        bool found = false;
+        for (int i = 0; i < n; i++) {
+            if (lexemType(p, types[i])) {
+                next(p);
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            return;
+        }
+    }
+}
+
+
 static Lexem expect(parser *p, enum Lex type, Str text) {
     if (!lexemType(p, type) || !lexemText(p, text)) {
         return (Lexem){};
@@ -223,6 +248,11 @@ static Lexem expect(parser *p, enum Lex type, Str text) {
 }
 
 static Lexem expectSymbol(parser *p, Str text) {
+    return expect(p, LSymbol, text);
+}
+
+static Lexem expectSymbolSkip(parser *p, Str text) {
+    CONSUME_ALL(p, LNewline, LIndent);
     return expect(p, LSymbol, text);
 }
 
@@ -257,30 +287,6 @@ static bool expectSymbols(parser *p, Str text, int n, Lexem *lexems) {
         }
     }
     return true;
-}
-
-#define CONSUME_ALL(p, ...) \
-    do { \
-        enum Lex lexTypes[] = { __VA_ARGS__ };  \
-        consumeAll(p, sizeof(lexTypes)/sizeof(enum Lex), lexTypes); \
-    } while (0);
-
-// consumeAll(p, 2, LComment, LNewline) will consume all upcoming lexems of
-// the specified types
-static void consumeAll(parser *p, int n, enum Lex types[n]) {
-    while (!eof(p)) {
-        bool found = false;
-        for (int i = 0; i < n; i++) {
-            if (lexemType(p, types[i])) {
-                next(p);
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
-            return;
-        }
-    }
 }
 
 // indentWeakCompare takes two indent strings -- reference and comparee -- and
@@ -655,7 +661,7 @@ static NodeExpr array(parser *p, bool isDecl) {
     defer { free(entries.a); };
 
     for (;;) {
-        out->right = expectSymbol(p, S("]"));
+        out->right = expectSymbolSkip(p, S("]"));
         if (out->right.type) {
             break;
         }
@@ -670,7 +676,7 @@ static NodeExpr array(parser *p, bool isDecl) {
             continue;
         }
 
-        out->right = expectSymbol(p, S("]"));
+        out->right = expectSymbolSkip(p, S("]"));
         if (!out->right.type) {
             errorf(p, "expecting closing ']' after the last element of an array");
         }
@@ -836,7 +842,7 @@ static NodeExpr escapeSequence(parser *p) {
     case '(': out = (Str){ escapes + (int)'(',   1 }; break;
     case 'x': {
         if (s.len != 4) {
-            errorf(p, "\\x needs exactly two hex numbers");
+            errorf(p, "\\x needs exactly two hex digits");
         } else {
             i32 code = hexDigit(p, s.a[2]) << 4 | hexDigit(p, s.a[3]);
             assert(code >= 0 && code <= 255);
