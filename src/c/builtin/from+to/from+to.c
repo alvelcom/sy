@@ -35,6 +35,7 @@ IMPLEMENT_PROTO(Cmd, FromSingleJSONCmd,    Empty);
 IMPLEMENT_PROTO(Cmd, FromSingleRunesCmd,   Empty);
 IMPLEMENT_PROTO(Cmd, FromSingleSemVerCmd,  Empty);
 IMPLEMENT_PROTO(Cmd, FromSingleShLexCmd,   Empty);
+IMPLEMENT_PROTO(Cmd, FromSingleStrCmd,     Empty);
 IMPLEMENT_PROTO(Cmd, FromSingleTimeCmd,    TimeZone);
 
 IMPLEMENT_PROTO(Cmd, FromSingleDurationCmd, Empty);
@@ -53,6 +54,7 @@ static const CmdName fromSingle[] = {
     { S("runes"), MkIfaceUnqual(FromSingleRunesCmd, EMPTY) },
     { S("semver"),MkIfaceUnqual(FromSingleSemVerCmd,EMPTY) },
     { S("shlex"), MkIfaceUnqual(FromSingleShLexCmd, EMPTY) },
+    { S("str"),   MkIfaceUnqual(FromSingleStrCmd,   EMPTY) },
 
     { S("time"),  MkIface(FromSingleTimeCmd, (TimeZone *)NULL) },
     { S("local"), MkIfaceUnqual(FromSingleTimeCmd, &LocalTimeZone) },
@@ -120,6 +122,7 @@ IMPLEMENT_PROTO(Cmd, ToSingleJSONCmd,   Empty);
 IMPLEMENT_PROTO(Cmd, ToSingleRunesCmd,  Empty);
 IMPLEMENT_PROTO(Cmd, ToSingleSemVerCmd, Empty);
 IMPLEMENT_PROTO(Cmd, ToSingleShLexCmd,  Empty);
+IMPLEMENT_PROTO(Cmd, ToSingleStrCmd,    Empty);
 IMPLEMENT_PROTO(Cmd, ToSingleTimeCmd,   TimeZone);
 
 IMPLEMENT_PROTO(Cmd, ToSingleDurationCmd, Empty);
@@ -138,6 +141,7 @@ static const CmdName toSingle[] = {
     { S("runes"), MkIface(ToSingleRunesCmd, EMPTY) },
     { S("semver"),MkIface(ToSingleSemVerCmd,EMPTY) },
     { S("shlex"), MkIface(ToSingleShLexCmd, EMPTY) },
+    { S("str"),   MkIface(ToSingleStrCmd,   EMPTY) },
 
     { S("time"),  MkIface(ToSingleTimeCmd, (TimeZone *)NULL) },
     { S("local"), MkIfaceUnqual(ToSingleTimeCmd, &LocalTimeZone) },
