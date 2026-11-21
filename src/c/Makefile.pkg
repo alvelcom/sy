@@ -31,7 +31,9 @@ TEST_DEPS_  = $(foreach pkg,$(TEST_DEPS),$(CROOT)/$(pkg)/pkg.o)
 OPT ?= -O0
 SAN ?= -fno-omit-frame-pointer
 
-CFLAGS = -std=gnu23 $(SAN) $(CFLAGS_PLATFORM) $(OPT) -fstrict-flex-arrays -freg-struct-return  -fno-plt -fabi-version=10 -ffast-math -Wall  -Wno-sign-conversion -Werror -Wno-abi -DPKG="\"$(PKG_NAME)\"" -I$(CROOT)/ -I$(NSYNC_DIR)/public -ggdb
+TS ?= $(shell date -u "+%Y-%m-%d %H:%M:%S")
+
+CFLAGS = -std=gnu23 $(SAN) $(CFLAGS_PLATFORM) $(OPT) -fstrict-flex-arrays -freg-struct-return  -fno-plt -fabi-version=10 -ffast-math -Wall  -Wno-sign-conversion -Werror -Wno-abi -DPKG="\"$(PKG_NAME)\"" -DBUILD_VERSION="\"0.0.0-bootstrap\"" -DBUILD_DATE="\"$(TS)\"" -I$(CROOT)/ -I$(NSYNC_DIR)/public -ggdb
 
 LIBS = -lm -lpthread
 LIBDIRS =

@@ -22,3 +22,4 @@ DEFINE_SLICE(ComponentInfo, ComponentsInfo);
 extern const ComponentInfo  ProgramInfo;
 extern const ComponentsInfo DepsInfo;
 extern const Str BuildDate;
+extern const Str BuildVersion;

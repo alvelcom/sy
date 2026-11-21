@@ -12,7 +12,7 @@ build:
 
 .PHONY: build_info.c
 build_info.c:
-	printf '#include "core/prelude.h"\nconst Str BuildDate = S("$(shell date -u "+%Y-%m-%d %H:%M:%S")");' > $@
+	printf '#include "core/prelude.h"\nconst Str BuildDate = S("$(shell date -u "+%Y-%m-%d %H:%M:%S")");\nconst Str BuildVersion = S("0.0.0-bootstrap");' > $@
 
 sy: $(OBJECTS) $(SUBARCHIVES) $(NSYNC_BUILD)/nsync.a
 	@(cd $(CROOT) && echo $(SUBPKGS) | tr ' ' '\n' | sed 's,$$,/pkg.o,' | xargs ls -shCS | sed 's,/pkg.o,      ,g')

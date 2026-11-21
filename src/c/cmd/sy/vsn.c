@@ -3,9 +3,12 @@
 
 #include "core/vsn.h"
 
+const Str BuildDate = S(BUILD_DATE);
+const Str BuildVersion = S(BUILD_VERSION);
+
 const ComponentInfo ProgramInfo = {
     .name = S("sy"),
-    .version = S("0.0.1"),
+    .version = S(BUILD_VERSION),
     .copyright = S("2024-2026 Pavel Khusainov"),
     .license = LGPL,
 };
