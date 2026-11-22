@@ -87,14 +87,16 @@ static Error funcSynopsisInner(void *self, RichBlock b) {
             ));
         }
         Str type = argType(opt->var);
-        if (StrEqual(type, S("bool"))) {
-            TRY(RichPrint(b, S("]")));
+        bool expand = opt->var.type == NExpand;
+        if (!expand && StrEqual(type, S("bool"))) {
+            // nop
         } else if (type.len > 0) {
-            TRY(RichPrint(b, S(" ("), ITALIC, type, S(")]")));
+            TRY(RichPrint(b, S(" ("), ITALIC, type, S(")")));
         } else {
-            TRY(RichPrint(b, S(" "), UNDERLINE, S("param"), S("]")));
+            TRY(RichPrint(b, S(" "), UNDERLINE, S("param")));
         }
-        TRY(RichPrint(b, S(" ")));
+
+        TRY(RichPrint(b, opt->var.type == NExpand ? S("...] ") : S("] ")));
     }
 
     for (i32 i = 0; i < f->groups.len; i++) {

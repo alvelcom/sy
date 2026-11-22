@@ -498,6 +498,9 @@ static void numFloat(NodeNum *n, struct pass *ctx) {
 }
 
 static bool optIsBool(NodeExpr expr) {
+    if (expr.type == NExpand) {
+        expr = expr.expand->expr;
+    }
     if (expr.type != NConvert) {
         return false;
     }
@@ -506,12 +509,12 @@ static bool optIsBool(NodeExpr expr) {
 
 static ArgDst argDst(struct pass *ctx, NodeExpr e) {
     ArgDst out = {};
+    if (e.type == NExpand) {
+        e = e.expand->expr;
+    }
     if (e.type == NConvert) {
         out.fmt = e.convert->fmt;
         e = e.convert->body;
-    }
-    if (e.type == NExpand) {
-        e = e.expand->expr;
     }
     if (e.type != NVar) {
         Panicf("argDst: not implemented: %+#1v", MkIface(NodeTI, &e._node));
@@ -534,20 +537,25 @@ static void option(
     ArgDst dst = argDst(ctx, opt->var);
     dst.summary = CommentSummary(opt->doc);
     bool isBool = optIsBool(opt->var);
+    bool append = opt->var.type == NExpand;
 
     for (i32 i = 0; i < opt->keys.len; i++) {
         Str key = IDX(opt->keys, i);
         if (StrHasPrefix(key, S("--"))) {
             APPEND_ARENA(ctx->arena, *longOpts, (OptKV){
-                SUBSLICE(key, S("--").len, key.len),
-                dst, isBool
+                .name = SHIFT(key, S("--").len),
+                .dst = dst,
+                .isBool = isBool,
+                .append = append,
             });
         } else {
             assert(StrHasPrefix(key, S("-")));
 
             APPEND_ARENA(ctx->arena, *shortOpts, (OptKV){
-                SUBSLICE(key, S("-").len, key.len),
-                dst, isBool
+                .name = SHIFT(key, S("-").len),
+                .dst = dst,
+                .isBool = isBool,
+                .append = append,
             });
         }
     }

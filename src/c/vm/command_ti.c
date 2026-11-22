@@ -34,6 +34,7 @@ TYPE_INFO_FIELDS(OptKV)
     TIFIELD(OptKV, name,   &StrTI),
     TIFIELD(OptKV, dst,    &ArgDstTI),
     TIFIELD(OptKV, isBool, &boolTI),
+    TIFIELD(OptKV, append, &boolTI),
 END_TYPE_INFO_FIELDS
 TYPE_INFO_SLICE(OptKV, OptKVs);
 

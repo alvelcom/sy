@@ -439,6 +439,7 @@ static NodeCmd   primaryCommand(parser *p);
 static NodeExpr  declaration(parser *p);
 static NodeExpr  expression(parser *p);
 static NodeExpr  primaryBase(parser *p, bool isDecl);
+static NodeExpr  primary(parser *p, bool isDecl);
 static NodeStmts statements(parser *p);
 
 static NodeExpr maybeNumber(parser *p) {
@@ -740,7 +741,7 @@ static NodeExpr convert(parser *p) {
         errorf(p, "Expected closing ')' for convert expression");
     }
 
-    out->body = declaration(p);
+    out->body = primary(p, true);
     out->base = base(p, begin);
     return NodeConvertToExpr(out);
 }
@@ -1185,9 +1186,17 @@ static NodeExpr primary(parser *p, bool isDecl) {
     return expr;
 }
 
-static NodeExpr expandable(parser *p, bool isDecl) {
+static NodeExpr declaration(parser *p) {
+    _TRACE(p);
+
     i32 begin = p->pos;
-    NodeExpr expr = primary(p, isDecl);
+
+    NodeExpr expr = {};
+    if ('(' == StrNextRune(curText(p), NULL)) {
+        expr = convert(p);
+    } else {
+        expr = primary(p, true);
+    }
 
     Lexem elipsis[3];
     if (expectSymbols(p, S("..."), 3, elipsis)) {
@@ -1200,15 +1209,6 @@ static NodeExpr expandable(parser *p, bool isDecl) {
     }
 
     return expr;
-}
-
-static NodeExpr declaration(parser *p) {
-    _TRACE(p);
-
-    if ('(' == StrNextRune(curText(p), NULL)) {
-        return convert(p);
-    }
-    return expandable(p, true);
 }
 
 
@@ -1430,7 +1430,20 @@ static NodeExpr word(parser *p) {
         return bareword(p);
     }
 
-    return expandable(p, false);
+    i32 begin = p->pos;
+    NodeExpr expr = primary(p, false);
+
+    Lexem elipsis[3];
+    if (expectSymbols(p, S("..."), 3, elipsis)) {
+        ARENA_NEW(p->a, NodeExpand, expand) {
+            .base = base(p, begin),
+            .expr = expr,
+        };
+        memcpy(expand->elipsis, elipsis, sizeof(elipsis));
+        expr = NodeExpandToExpr(expand);
+    }
+
+    return expr;
 }
 
 static NodeCmd execution(parser *p) {

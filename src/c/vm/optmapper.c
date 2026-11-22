@@ -115,7 +115,9 @@ static Error consumeOptions(OptMapper *om, VM *vm, i32 inLen) {
             }
         }
 
-        TRY(set(vm, om->name, name, &kv->dst, split._2));
+        TRY(
+            (kv->append ? append : set)(vm, om->name, name, &kv->dst, split._2)
+        );
     }
     Panicf("not reachable");
 }
@@ -291,35 +293,28 @@ static Error funcArgs(ArgDsts opts, bool optional, RichBlock b) {
     return NoError;
 }
 
+static Error funcSynopsisOpt(Str prefix, OptKV opt, RichBlock b) {
+    TRY(RichPrint(b, S("["), prefix, NO_BREAK, opt.name));
+    bool expand = opt.append;
+    if (!expand && StrEqual(opt.dst.fmt, S("bool"))) {
+        // nop
+    } else if (opt.dst.fmt.len > 0) {
+        TRY(RichPrint(b, S(" ("), ITALIC, opt.dst.fmt, S(")")));
+    } else {
+        TRY(RichPrint(b, S(" "), UNDERLINE, S("param"), S("")));
+    }
+
+    return RichPrint(b, expand ? S("...] ") : S("] "));
+}
+
 static Error funcSynopsisOpts(void *self, RichBlock b) {
     OptMapper *om = self;
-
     for (i32 i = 0; i < om->shortOpts.len; i++) {
-        OptKV opt = om->shortOpts.a[i];
-        TRY(RichPrint(b, S("[-"), NO_BREAK, opt.name));
-        if (StrEqual(opt.dst.fmt, S("bool"))) {
-            TRY(RichPrint(b, S("]")));
-        } else if (opt.dst.fmt.len > 0) {
-            TRY(RichPrint(b, S(" ("), ITALIC, opt.dst.fmt, S(")]")));
-        } else {
-            TRY(RichPrint(b, S(" "), UNDERLINE, S("param"), S("]")));
-        }
-        TRY(RichPrint(b, S(" ")));
+        TRY(funcSynopsisOpt(S("-"), om->shortOpts.a[i], b));
     }
-
     for (i32 i = 0; i < om->longOpts.len; i++) {
-        OptKV opt = om->longOpts.a[i];
-        TRY(RichPrint(b, S("[--"), NO_BREAK, opt.name));
-        if (StrEqual(opt.dst.fmt, S("bool"))) {
-            TRY(RichPrint(b, S("]")));
-        } else if (opt.dst.fmt.len > 0) {
-            TRY(RichPrint(b, S(" ("), ITALIC, NO_BREAK, opt.dst.fmt, S(")]")));
-        } else {
-            TRY(RichPrint(b, S(" "), UNDERLINE, S("param"), S("]")));
-        }
-        TRY(RichPrint(b, S(" ")));
+        TRY(funcSynopsisOpt(S("--"), om->longOpts.a[i], b));
     }
-
     return NoError;
 }
 

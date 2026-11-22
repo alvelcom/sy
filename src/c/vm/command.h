@@ -117,6 +117,7 @@ typedef struct OptKV {
     ArgDst dst;
 
     bool isBool;
+    bool append;
 } OptKV;
 DEFINE_SLICE(OptKV, OptKVs);
 
