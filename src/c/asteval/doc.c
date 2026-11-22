@@ -137,6 +137,9 @@ static Error funcDescription(void *self, RichBlock b) {
 
 static Error funcOption(void *self, RichBlock b) {
     NodeOpt *opt = self;
+    if (opt->doc == NULL) {
+        return NoError;
+    }
     return dumpComment(opt->doc->text, b);
 }
 
