@@ -454,7 +454,7 @@ static Error matchBorrow(VM *vm, NodeExpr expr, CONSUME Value v) {
         return NoError;
     }
 
-    case NArray: {
+    case NList: {
         defer { VRelease(v); }
 
         ValueTypeTab *tab = VTypeTab(v);
@@ -464,14 +464,14 @@ static Error matchBorrow(VM *vm, NodeExpr expr, CONSUME Value v) {
             ));
         }
         isize len = tab->Len(v);
-        if (len != expr.array->entries.len) {
+        if (len != expr.list->entries.len) {
             return enrich(vm, expr.base->range, Errorf(
                 "match", "can't match a list of length %zd, expected a list of length %zd",
-                len, expr.array->entries.len
+                len, expr.list->entries.len
             ));
         }
         for (isize i = 0; i < len; i++) {
-            NodeArrayEntry *entry = &expr.array->entries.a[i];
+            NodeListEntry *entry = &expr.list->entries.a[i];
             Value cur = tab->IndexTake(v, i);
             if (IS(cur, Error)) {
                 return enrich(vm, entry->base.range, Errorf(
@@ -1366,8 +1366,8 @@ static Value unary(VM *vm, NodeUnary *unary) {
     Panicf("not reachable");
 }
 
-static Value array(VM *vm, NodeArray *arr) {
-    NodeArrayEntries e = arr->entries;
+static Value list(VM *vm, NodeList *arr) {
+    NodeListEntries e = arr->entries;
     Values out = ZValues(vm->zone, 1 + e.len);
     for (i32 i = 0; i < e.len; i++) {
         Value v = expression(vm, e.a[i].value);
@@ -1488,6 +1488,7 @@ static Value inlineCmd(VM *vm, NodeCmd cmd) {
 
     PUSH(Source, vm->in) = MkIface(EmptySource, (Empty *)NULL);
     PUSH(ARC *, vm->inFreer) = NULL;
+    PUSH(bool, vm->inEnabled) = false;
 
     Error err = EvalCmd(vm, cmd);
     if (err.tab) {
@@ -1518,6 +1519,38 @@ static Value inlineCmd(VM *vm, NodeCmd cmd) {
     return result;
 }
 
+static Value listCmd(VM *vm, NodeCmd cmd) {
+    struct {
+        ARC1 arc;
+        Capture c;
+    } *out = NEW(*out);
+    out->c = (Capture){};
+    out->arc = MkARC(true, 1, MkIface(CaptureFreer, &out->c));
+    defer { ARCFree(&out->arc.arc); }
+
+    Sink saved = {};
+    SinkSaveState(&vm->out, &saved);
+    defer { SinkRestoreState(&vm->out, &saved); }
+    vm->out.imp = MkIface(CaptureSinkImp, &out->c);
+    vm->out.arc = &out->arc.arc;
+
+    PUSH(Source, vm->in) = MkIface(EmptySource, (Empty *)NULL);
+    PUSH(ARC *, vm->inFreer) = NULL;
+    PUSH(bool, vm->inEnabled) = false;
+
+    Error err = EvalCmd(vm, cmd);
+    FREE(SinkFlushln(&vm->out));
+    ExValues list = CaptureFinalize(&out->c);
+    defer { MCleanAll(E2Ms(list)); }
+    if (err.tab) {
+        return enrichValue(vm, cmd.base->range, PackIface(err));
+    }
+
+    return ExIterListTake(
+        vm->zone, list, ExIterBegin(list), ExIterLast(list)
+    );
+}
+
 static Value expression(VM *vm, NodeExpr expr) {
     switch (expr.type) {
     case NStr:       return MkStr(vm->zone, expr.str->str);
@@ -1545,9 +1578,10 @@ static Value expression(VM *vm, NodeExpr expr) {
     case NNil:       return MkNull;
     case NInlineExpr:return expression(vm, expr.inlineExpr->expr);
     case NInlineCmd: return inlineCmd(vm, expr.inlineCmd->cmd);
+    case NList:      return list(vm, expr.list);
+    case NListCmd:   return listCmd(vm, expr.listCmd->cmd);
     case NBinary:    return binary(vm, expr.binary);
     case NUnary:     return unary(vm, expr.unary);
-    case NArray:     return array(vm, expr.array);
     case NMap:       return map(vm, expr.map);
     case NPath:      return MkIdentityAccessor();
     case NSel:

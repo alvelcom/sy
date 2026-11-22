@@ -650,15 +650,34 @@ static NodeExpr map(parser *p, bool isDecl) {
     return NodeMapToExpr(out);
 }
 
-static NodeExpr array(parser *p, bool isDecl) {
+static NodeExpr list(parser *p, bool isDecl) {
     _TRACE(p);
 
     i32 begin = p->pos;
-    ARENA_NEW(p->a, NodeArray, out) {
-        .left = expectSymbol(p, S("["))
+    Lexem left = expectSymbol(p, S("["));
+
+    CONSUME_ALL(p, LNewline, LIndent);
+
+    if (!isDecl && isCommand(p)) {
+        NodeCmd cmd = command(p);
+
+        ARENA_NEW(p->a, NodeListCmd, out) {
+            .left = left,
+            .cmd = cmd,
+            .right = expectSymbolSkip(p, S("]")),
+        };
+        out->base = base(p, begin);
+        if (out->right.type == LNull) {
+            errorf(p, "Closing ']' for the inline command is not found");
+        }
+        return NodeListCmdToExpr(out);
+    }
+
+    ARENA_NEW(p->a, NodeList, out) {
+        .left = left,
     };
 
-    NodeArrayEntries entries = {};
+    NodeListEntries entries = {};
     defer { free(entries.a); };
 
     for (;;) {
@@ -668,7 +687,7 @@ static NodeExpr array(parser *p, bool isDecl) {
         }
 
         i32 entryBegin = p->pos;
-        NodeArrayEntry entry = {};
+        NodeListEntry entry = {};
         entry.value = isDecl ? declaration(p) : expression(p);
         entry.comma = expectSymbol(p, S(","));
         entry.base = base(p, entryBegin);
@@ -679,14 +698,14 @@ static NodeExpr array(parser *p, bool isDecl) {
 
         out->right = expectSymbolSkip(p, S("]"));
         if (!out->right.type) {
-            errorf(p, "expecting closing ']' after the last element of an array");
+            errorf(p, "expecting closing ']' after the last element of a list");
         }
         break;
     }
 
     out->base = base(p, begin);
-    out->entries = ARENA_COPY_SLICE(p->a, NodeArrayEntries, entries);
-    return NodeArrayToExpr(out);
+    out->entries = ARENA_COPY_SLICE(p->a, NodeListEntries, entries);
+    return NodeListToExpr(out);
 }
 
 static NodeExpr parens(parser *p) {
@@ -1125,7 +1144,7 @@ static NodeExpr primaryBase(parser *p, bool isDecl) {
     default:   return (NodeExpr){};
     case  '$': return var(p);
     case  '{': return map(p, isDecl);
-    case  '[': return array(p, isDecl);
+    case  '[': return list(p, isDecl);
     case  '(': return parens(p);
     case '\'': return singleQuote(p);
     case  '"': return doubleQuote(p, isDecl);

@@ -161,10 +161,19 @@ static i32 nodeWalkEx(
             out += nodeWalkEx(n.quotedStr->parts.a[i]._node, pre, post, arg, stack);
         }
         break;
-    case NArray:
-        for (i32 i = 0; i < n.array->entries.len; i++) {
-            out += nodeWalkEx(n.array->entries.a[i].value._node, pre, post, arg, stack);
+    case NInlineExpr:
+        out += nodeWalkEx(n.inlineExpr->expr._node, pre, post, arg, stack);
+        break;
+    case NInlineCmd:
+        out += nodeWalkEx(n.inlineCmd->cmd._node, pre, post, arg, stack);
+        break;
+    case NList:
+        for (i32 i = 0; i < n.list->entries.len; i++) {
+            out += nodeWalkEx(n.list->entries.a[i].value._node, pre, post, arg, stack);
         }
+        break;
+    case NListCmd:
+        out += nodeWalkEx(n.listCmd->cmd._node, pre, post, arg, stack);
         break;
     case NMap:
         for (i32 i = 0; i < n.map->entries.len; i++) {
@@ -190,15 +199,6 @@ static i32 nodeWalkEx(
             }
         }
         out += nodeWalkEx(n.func->body._node, pre, post, arg, stack);
-        break;
-    case NInlineExpr:
-        out += nodeWalkEx(n.inlineExpr->expr._node, pre, post, arg, stack);
-        break;
-    case NInlineCmd:
-        out += nodeWalkEx(n.inlineCmd->cmd._node, pre, post, arg, stack);
-        break;
-    case NCurry:
-        out += nodeWalkEx(n.curry->cmd._node, pre, post, arg, stack);
         break;
     case NUnary:
         out += nodeWalkEx(n.unary->expr._node, pre, post, arg, stack);

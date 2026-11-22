@@ -20,12 +20,12 @@ enum Node : u32 {
     NNil,
     NNum,
     NQuotedStr,
-    NArray,
-    NMap,
-    NFunc,
     NInlineExpr,
     NInlineCmd,
-    NCurry,
+    NList,
+    NListCmd,
+    NMap,
+    NFunc,
     NUnary,
     NBinary,
     NExpand,
@@ -68,12 +68,12 @@ typedef struct NodeBool       NodeBool;
 typedef struct NodeNil        NodeNil;
 typedef struct NodeNum        NodeNum;
 typedef struct NodeQuotedStr  NodeQuotedStr;
-typedef struct NodeArray      NodeArray;
-typedef struct NodeMap        NodeMap;
-typedef struct NodeFunc       NodeFunc;
 typedef struct NodeInlineExpr NodeInlineExpr;
 typedef struct NodeInlineCmd  NodeInlineCmd;
-typedef struct NodeCurry      NodeCurry;
+typedef struct NodeList       NodeList;
+typedef struct NodeListCmd    NodeListCmd;
+typedef struct NodeMap        NodeMap;
+typedef struct NodeFunc       NodeFunc;
 typedef struct NodeUnary      NodeUnary;
 typedef struct NodeBinary     NodeBinary;
 typedef struct NodeExpand     NodeExpand;
@@ -118,12 +118,12 @@ typedef struct {
         NodeNil        *nil;
         NodeNum        *num;
         NodeQuotedStr  *quotedStr;
-        NodeArray      *array;
-        NodeMap        *map;
-        NodeFunc       *func;
         NodeInlineExpr *inlineExpr;
         NodeInlineCmd  *inlineCmd;
-        NodeCurry      *curry;
+        NodeList       *list;
+        NodeListCmd    *listCmd;
+        NodeMap        *map;
+        NodeFunc       *func;
         NodeUnary      *unary;
         NodeBinary     *binary;
         NodeExpand     *expand;
@@ -208,12 +208,12 @@ typedef union NodeExpr {
             NodeNil        *nil;
             NodeNum        *num;
             NodeQuotedStr  *quotedStr;
-            NodeArray      *array;
-            NodeMap        *map;
-            NodeFunc       *func;
             NodeInlineExpr *inlineExpr;
             NodeInlineCmd  *inlineCmd;
-            NodeCurry      *curry;
+            NodeList       *list;
+            NodeListCmd    *listCmd;
+            NodeMap        *map;
+            NodeFunc       *func;
             NodeUnary      *unary;
             NodeBinary     *binary;
             NodeExpand     *expand;
@@ -234,12 +234,12 @@ typedef union NodeExpr {
 #define NodeNilToExpr(n)        ((NodeExpr){.type = NNil, .nil = (n)})
 #define NodeNumToExpr(n)        ((NodeExpr){.type = NNum, .num = (n)})
 #define NodeQuotedStrToExpr(n)  ((NodeExpr){.type = NQuotedStr, .quotedStr = (n)})
-#define NodeArrayToExpr(n)      ((NodeExpr){.type = NArray, .array = (n)})
-#define NodeMapToExpr(n)        ((NodeExpr){.type = NMap, .map = (n)})
-#define NodeFuncToExpr(n)       ((NodeExpr){.type = NFunc, .func = (n)})
 #define NodeInlineExprToExpr(n) ((NodeExpr){.type = NInlineExpr, .inlineExpr = (n)})
 #define NodeInlineCmdToExpr(n)  ((NodeExpr){.type = NInlineCmd, .inlineCmd = (n)})
-#define NodeCurryToExpr(n)      ((NodeExpr){.type = NCurry, .curry = (n)})
+#define NodeListToExpr(n)       ((NodeExpr){.type = NList, .list = (n)})
+#define NodeListCmdToExpr(n)    ((NodeExpr){.type = NListCmd, .listCmd = (n)})
+#define NodeMapToExpr(n)        ((NodeExpr){.type = NMap, .map = (n)})
+#define NodeFuncToExpr(n)       ((NodeExpr){.type = NFunc, .func = (n)})
 #define NodeUnaryToExpr(n)      ((NodeExpr){.type = NUnary, .unary = (n)})
 #define NodeBinaryToExpr(n)     ((NodeExpr){.type = NBinary, .binary = (n)})
 #define NodeExpandToExpr(n)     ((NodeExpr){.type = NExpand, .expand = (n)})
@@ -259,12 +259,12 @@ typedef union NodeExpr {
         case NNil       :     \
         case NNum       :     \
         case NQuotedStr :     \
-        case NArray     :     \
-        case NMap       :     \
-        case NFunc      :     \
         case NInlineExpr:     \
         case NInlineCmd :     \
-        case NCurry     :     \
+        case NList      :     \
+        case NListCmd   :     \
+        case NMap       :     \
+        case NFunc      :     \
         case NUnary     :     \
         case NBinary    :     \
         case NExpand    :     \

@@ -129,18 +129,17 @@ void NodeFormat(Node n, struct Format fmt, Writer w) {
     case NInlineCmd:
         FIELD("", inlineCmd, cmd, "(", ")");
         break;
-    case NCurry:
-        if (printBracket && !printType) FPutLit("\\", w);
-        FIELD("", curry, cmd, "(\\", ")");
+    case NListCmd:
+        FIELD("", listCmd, cmd, "[", "]");
         break;
-    case NArray:
+    case NList:
         if (printField) {
             FPutLit(".entries = ", w);
         }
         FPutLit("[", w);
 
-        for (i32 i = 0; i < n.array->entries.len; i++) {
-            NodeArrayEntry e = n.array->entries.a[i];
+        for (i32 i = 0; i < n.list->entries.len; i++) {
+            NodeListEntry e = n.list->entries.a[i];
             NodeFormat(e.value._node, fmt, w);
             if (e.comma.type) {
                 FPutLit(",", w);

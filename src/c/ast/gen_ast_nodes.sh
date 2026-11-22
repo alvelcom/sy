@@ -3,7 +3,7 @@
 set -euo pipefail
 
 selectors="Field Index Slice Colon At PathSel Append"
-exprs="Sel Convert Var Underscore Path Str Word Bool Nil Num QuotedStr Array Map Func InlineExpr InlineCmd Curry Unary Binary Expand"
+exprs="Sel Convert Var Underscore Path Str Word Bool Nil Num QuotedStr InlineExpr InlineCmd List ListCmd Map Func Unary Binary Expand"
 cmds="Exec For ForIf If While Switch Select Block Arrow BinCmd Redirect Forward"
 stmts="CmdStmt Assign Import File"
 extra="Opt Arg"

@@ -233,20 +233,41 @@ typedef struct NodeConvert {
     NodeExpr body;
 } NodeConvert;
 
-typedef struct NodeArrayEntry {
+typedef struct NodeInlineExpr {
+    NodeBase base;
+
+    Lexem left, right;
+    NodeExpr expr;
+} NodeInlineExpr;
+
+typedef struct NodeInlineCmd {
+    NodeBase base;
+
+    Lexem left, right;
+    NodeCmd cmd;
+} NodeInlineCmd;
+
+typedef struct NodeListEntry {
     NodeBase base;
 
     NodeExpr value;
     Lexem comma;
-} NodeArrayEntry;
-DEFINE_SLICE(NodeArrayEntry, NodeArrayEntries);
+} NodeListEntry;
+DEFINE_SLICE(NodeListEntry, NodeListEntries);
 
-typedef struct NodeArray {
+typedef struct NodeList {
     NodeBase base;
 
     Lexem left, right;
-    NodeArrayEntries entries;
-} NodeArray;
+    NodeListEntries entries;
+} NodeList;
+
+typedef struct NodeListCmd {
+    NodeBase base;
+
+    Lexem left, right;
+    NodeCmd cmd;
+} NodeListCmd;
 
 typedef struct NodeMapEntry {
     NodeBase base;
@@ -262,27 +283,6 @@ typedef struct NodeMap {
     Lexem left, right;
     NodeMapEntries entries;
 } NodeMap;
-
-typedef struct NodeInlineExpr {
-    NodeBase base;
-
-    Lexem left, right;
-    NodeExpr expr;
-} NodeInlineExpr;
-
-typedef struct NodeInlineCmd {
-    NodeBase base;
-
-    Lexem left, right;
-    NodeCmd cmd;
-} NodeInlineCmd;
-
-typedef struct NodeCurry {
-    NodeBase base;
-
-    Lexem left[2], right;
-    NodeCmd cmd;
-} NodeCurry;
 
 typedef struct NodeUnary {
     NodeBase base;
