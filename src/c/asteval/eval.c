@@ -306,7 +306,7 @@ static Error makeArgsFrame(VM *vm, NodeExprs exprs, i32 elipsis) {
             VMArgsRestore(vm);
             return err;
         }
-        if (VType(v) == VNull) {
+        if (expand && VType(v) == VNull) {
             v = MkEmptyList;
         }
 
