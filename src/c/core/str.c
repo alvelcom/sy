@@ -353,10 +353,14 @@ Str StrCopy(Arena *a, Str in) {
 
 Str StrCopyNull(Arena *a, Str s) {
     char *cstr = CStrCopy(a, s);
-    return (Str){cstr, s.len};
+    return (Str){ cstr, s.len };
 }
 
 Str StrCCopy(Arena *a, const char *in) {
+    if (in == NULL || *in == '\0') {
+        return EmptyStr;
+    }
+
     isize len = strlen(in);
     char *out = ArenaAlloc(a, 1, len);
     memcpy(out, in, len);
