@@ -166,10 +166,10 @@ static OperationDefinition opList[] = {
     BIN(NEq, Str,  IStr, VStrNEq),
     BIN(NEq, Str,  Str,  VStrNEq),
 
-    BIN(Add, IStr, IStr, vStrAdd),
-    BIN(Add,  Str, IStr, vStrAdd),
-    BIN(Add, IStr,  Str, vStrAdd),
-    BIN(Add,  Str,  Str, vStrAdd),
+    BIN_MUT(Add, IStr, IStr, vStrAdd),
+    BIN_MUT(Add,  Str, IStr, vStrAdd),
+    BIN_MUT(Add, IStr,  Str, vStrAdd),
+    BIN_MUT(Add,  Str,  Str, vStrAdd),
 
     /*
      * Time & Duration

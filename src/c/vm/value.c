@@ -351,18 +351,63 @@ Value vIStrEq(Zone *, Value CONSUME a, Value CONSUME b) {
 }
 
 Value vStrAdd(Zone *zone, Value CONSUME a, Value CONSUME b) {
-    defer { VRelease(a); VRelease(b); }
-
     Bytes ba = StrToBytes(VStrRef(&a));
     Bytes bb = StrToBytes(VStrRef(&b));
+    isize target = ba.len + bb.len;
 
-    isize cap = ba.len + bb.len;
-    Bytes out = ZBytes(zone, cap);
-    BytesWrite(&out, ba);
-    BytesWrite(&out, bb);
-    return MkStrFromBytes(out);
+    Stored *sa = VStored(a);
+    Stored *sb = VStored(b);
+    if (sa != sb) {
+        if (!a.borrow
+            && sa != NULL
+            && sa->refCounter == 1
+            && sa->size*ValueSize >= target
+        ) {
+            char *space = (void *)sa->a;
+            memmove(space,          ba.a, ba.len);
+            memmove(space + ba.len, bb.a, bb.len);
+            VRelease(b);
+            return (Value){.str = {
+                .ptr   = PackTightPtr(0, VTStr, sa),
+                .begin = 0,
+                .end   = target,
+            }};
+        }
+        if (!b.borrow
+            && sb != NULL
+            && sb->refCounter == 1
+            && sb->size*ValueSize >= target
+        ) {
+            char *space = (void *)sb->a;
+            memmove(space + ba.len, bb.a, bb.len);
+            memmove(space,          ba.a, ba.len);
+            VRelease(a);
+            return (Value){.str = {
+                .ptr   = PackTightPtr(0, VTStr, sb),
+                .begin = 0,
+                .end   = target,
+            }};
+        }
+    }
+
+    defer { VRelease(a); VRelease(b); }
+    if (target <= IStrMaxLen) {
+        Bytes out = LOCAL(Bytes, ValueSize);
+        BytesWrite(&out, ba);
+        BytesWrite(&out, bb);
+        return MkStr(NULL, BytesToStr(out));
+    } else {
+        Bytes out = ZBytes(zone, target);
+        BytesWrite(&out, ba);
+        BytesWrite(&out, bb);
+        return MkStrFromBytes(out);
+    }
 }
 
+Error vStrAddMut(Zone *zone, MemValue *m, Value CONSUME b) {
+    m->v = vStrAdd(zone, MTake(m), b);
+    return NoError;
+}
 
 i8 VCompare(Value a, Value b) {
     i32 diff = (i32)VType(a) - (i32)VType(b);
