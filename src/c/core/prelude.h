@@ -9,6 +9,7 @@
 #include <string.h>
 #include <time.h>
 #include <sys/time.h>
+#include <sys/types.h>
 
 typedef int8_t   i8;
 typedef uint8_t  u8;
@@ -160,10 +161,10 @@ static_assert(PAGE_SIZE > 1024);
 #define T3(t1, t2, t3)     Tuple ## _ ## t1 ## _ ## t2 ## _ ## t3
 
 #define DEFINE_TUPLE2(t1, t2) \
-    typedef struct { t1 _1; t2 _2; }               T2(t1, t2)
+    typedef struct { t1 _1; t2 _2; } Tuple ## _ ## t1 ## _ ## t2
 
 #define DEFINE_TUPLE3(t1, t2, t3) \
-    typedef struct { t1 _1; t2 _2; t3 _3; }        T3(t1, t2, t3)
+    typedef struct { t1 _1; t2 _2; t3 _3; } Tuple ## _ ## t1 ## _ ## t2 ## _ ## t3
 
 DEFINE_TUPLE2(isize, isize);
 DEFINE_TUPLE2(i32, i32);

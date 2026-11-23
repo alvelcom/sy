@@ -20,17 +20,17 @@ const char GenericEK[] = "generic";
 /*
  * errno
  */
-#if defined(_GNU_SOURCE)
+#if defined(_GNU_SOURCE) && defined(__GLIBC__)
     static Error errnoFormat(void *self, struct Format fmt, Writer w) {
         int errnum = (int)(intptr_t)self;
-        return FPrintf(w, "%zs", strerrordesc_np(errnum));
+        const char *text = strerrordesc_np(errnum);
+        return FPuts(InplaceStr(text), w);
     }
 #else
     static Error errnoFormat(void *self, struct Format fmt, Writer w) {
         int errnum = (int)(intptr_t)self;
-        char buf[256] = {};
-        strerror_r(errnum, buf, sizeof(buf));
-        return FPrintf(w, "%zs", buf);
+        const char *text = strerror(errnum);
+        return FPuts(InplaceStr(text), w);
     }
 #endif
 
@@ -54,18 +54,15 @@ END_IMPLEMENT
 /*
  * signals
  */
-#if defined(_GNU_SOURCE)
+#if defined(_GNU_SOURCE) && defined(__GLIBC__)
     static Error signalErrorFormat(void *self, struct Format fmt, Writer w) {
         int signal = (int)(intptr_t)self;
-        return FPrintf(w, "SIG%zs (%d)", sigabbrev_np(signal), signal);
+        return FPrintf(w, "SIG%zs (code %d)", sigabbrev_np(signal), signal);
     }
 #else
     static Error signalErrorFormat(void *self, struct Format fmt, Writer w) {
         int signal = (int)(intptr_t)self;
-        if (signal < 0 || signal >= NSIG) {
-            return FPrintf(w, "SIG??? (%d)", signal);
-        }
-        return FPrintf(w, "SIG%zs (%d)", sys_signame[signal], signal);
+        return FPrintf(w, "signal %zq (code %d)", strsignal(signal), signal);
     }
 #endif
 
