@@ -12,6 +12,7 @@ const Str semicolonStr = S(";");
 const Str slashStr = S("/");
 const Str spaceStr = S(" ");
 const Str tabStr   = S("\t");
+const Str underscoreStr = S("_");
 
 const duration dayDur = 24 * Hour;
 const duration hourDur = Hour;
@@ -84,6 +85,7 @@ static const CmdName fromSingle[] = {
     { S("slashes"), MkIfaceUnqual(FromSingleSplitterCmd, &slashStr) },
     { S("spaces"),  MkIfaceUnqual(FromSingleSplitterCmd, &spaceStr) },
     { S("tabs"),    MkIfaceUnqual(FromSingleSplitterCmd, &tabStr) },
+    { S("underscores"), MkIfaceUnqual(FromSingleSplitterCmd, &underscoreStr) },
 };
 
 CmdRouter fromSingleRouter = MK_CMD_ROUTER("from single", ": formatters", fromSingle, {});
@@ -170,6 +172,7 @@ static const CmdName toSingle[] = {
     { S("semicolons"), MkIfaceUnqual(ToSingleSplitterCmd, &semicolonStr) },
     { S("slashes"), MkIfaceUnqual(ToSingleSplitterCmd, &slashStr) },
     { S("spaces"),  MkIfaceUnqual(ToSingleSplitterCmd, &spaceStr) },
+    { S("underscores"), MkIfaceUnqual(ToSingleSplitterCmd, &underscoreStr) },
     { S("tabs"),    MkIfaceUnqual(ToSingleSplitterCmd, &tabStr) },
 };
 
