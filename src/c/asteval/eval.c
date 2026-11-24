@@ -656,23 +656,30 @@ static Error for2Iterate(void *self, CONSUME Value key, CONSUME Value value) {
     return err;
 }
 
-static Error for1IterateBatch(struct forIterator *it, CONSUME Value batch) {
-    NodeExpr expr = it->f->vars[0];
-    NodeExpr var = expr;
-    while (var.type == NConvert) {
-        var = var.convert->body;
+static bool unborrowVars(Node decl, void *arg) {
+    if (decl.type != NVar) {
+        return true;
     }
-    assert(var.type == NVar);
-    VarRef varRef = FollowVarLoc(it->vm, var.var->base.interp);
+    VM *vm = arg;
 
+    VarRef varRef = FollowVarLoc(vm, decl.var->base.interp);
+    if (varRef.mu) {
+        NSyncMuRLock(varRef.mu);
+    }
+    Value varValue = varRef.mem->v;
+    if (varValue.borrow) {
+        varRef.mem->v = VReference(varValue);
+    }
+    if (varRef.mu) {
+        NSyncMuRUnlock(varRef.mu);
+    }
+    return true;
+}
+
+static Error for1IterateBatch(struct forIterator *it, CONSUME Value batch) {
+    NodeExpr decl = it->f->vars[0];
     defer {
-        if (varRef.mu) NSyncMuLock(varRef.mu);
-        Value varValue = varRef.mem->v;
-        if (varValue.borrow) {
-            varRef.mem->v = VReference(varValue);
-        }
-        if (varRef.mu) NSyncMuUnlock(varRef.mu);
-
+        NodeWalk(decl._node, unborrowVars, it->vm);
         VRelease(batch);
     }
 
@@ -681,9 +688,9 @@ static Error for1IterateBatch(struct forIterator *it, CONSUME Value batch) {
         Value cur = VIndexTake(batch, i);
         Error err = {};
         if (it->emptyChain) {
-            err = matchBorrow(it->vm, expr, VBorrow(cur));
+            err = matchBorrow(it->vm, decl, VBorrow(cur));
         } else {
-            err = matchBorrow(it->vm, expr, cur);
+            err = matchBorrow(it->vm, decl, cur);
             cur = MkNull;
         }
         if (err.tab) {
