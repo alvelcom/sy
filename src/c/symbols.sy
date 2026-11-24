@@ -1,0 +1,43 @@
+# inspect binary symbols
+
+# list ELF imported symbols
+fn imports $file {
+    readelf --dyn-syms --wide $file
+        | tail -n +3
+        | from columns
+        | for $s if "@" in $s.Name {
+            $name := (str split "@" $s.Name:spaces[0])
+            put {
+                name: $name[0],
+                ver: $name[1] ?? "",
+                type: $s.Type,
+                bind: $s.Bind,
+            }
+        }
+}
+
+# detect a glibc min version
+fn glibc-min $file {
+    $max := "0.0.0":semver
+    imports $file | for $import if "GLIBC" in $import.ver {
+        "GLIBC_$version" := $import.ver
+        $max = max $max $version:semver
+    }
+    put $max
+}
+
+# detect a macos min version
+fn macos-min $file {
+    vtool -show-build $file 
+        | tail -n +3
+        | for (columns)[$k, $v] if $k == "minos" -> $v:semver
+}
+
+fn freebsd-min $file {
+    $max := "0.0.0":semver
+    imports $file | for $import if "FBSD" in $import.ver {
+        "FBSD_$version" := $import.ver
+        $max = max $max $version:semver
+    }
+    put $max
+}

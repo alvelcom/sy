@@ -1,0 +1,121 @@
+# make-style build system with dependencies
+# 
+# There are 3 main things: resources, build function and dependencies.
+#
+# Resources is something you want to produce, e.g. a compiled object file or
+# a linked executable. Each resource has a type and name, which are just two
+# string, e.g. "obj" "main.o" or "exe" "sy". This is a bit like terraform,
+# when each resource has a type and a name.
+#
+# Graph doesn't know how to build resources and uses a user provided build
+# function for this. Build function gets resource type and name as two
+# separate arguments.
+
+$graph := new hashmap
+$cookie = null
+
+$build := wrap panic "graph's build function is not set"
+
+# specify build function
+#
+# Build function must accept a resource type and name, and it should return
+# name of the produced file and a wrapped commands, which need to be executed
+# to actually build the resource.
+fn set $buildFunc {
+    $build = $buildFunc
+}
+
+# add a new dependecy
+fn dep $type $name {
+    if $cookie == null {
+        panic "dep is called outside of a build function"
+    }
+
+    $parent := $cookie
+    $key := [$type, $name]
+
+    $result := if $key not in $graph or $graph[$key].stale == false {
+        gather $type $name
+    } else {
+        put $graph[$key].result
+    }
+
+    $graph[$parent].deps[$key] = $result
+    put $result
+}
+
+# private
+fn gather $type $name {
+    $key := [$type, $name]
+    if $key not in $graph {
+        $graph[$key] = {
+            deps: {},
+            stale: true,
+            built: false,
+            recipe: [],
+            result: null,
+        }
+    }
+
+    if $graph[$key].stale {
+        $tmp := $cookie
+        $cookie = $key
+        fn pop {
+            $cookie = $tmp
+        }
+        defer pop
+
+        $result, $recipe... := run $build $type $name 
+        $graph[$key] += {
+            result: $result,
+            recipe: $recipe,
+            stale: false,
+            built: false,
+        }
+    }
+
+    put $graph[$key].result
+}
+
+# build a resource
+fn build $type $name {
+    _ = gather $type $name
+
+    fn mk $key {
+        #put $graph[$key].recipe
+        for $cmd in $graph[$key].recipe {
+            run $cmd
+        }
+    }
+
+    $ranks := []
+    $memo := new hashmap
+    fn rank $key {
+        if $graph[$key].built {
+            put 0
+            return
+        }
+        if $memo[$key] ?? false {
+            put $memo[$key]
+            return
+        }
+        $max := 0
+        for $dep, $v in $graph[$key].deps {
+            $max = max $max (rank $dep)
+        }
+        $max += 1
+        if (len $ranks) < $max {
+            $ranks[] = []
+        }
+        $ranks[$max - 1][] = wrap mk $key
+        $memo[$key] = $max
+        put $max
+    }
+
+    _ = rank [$type, $name]
+
+    for $rank in $ranks {
+        put $rank... | jobs run | from list
+        #for $job in $rank -> run $job
+    }
+}

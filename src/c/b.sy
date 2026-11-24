@@ -1,0 +1,354 @@
+#!/usr/bin/env sy
+# build and release tool
+#
+# This script can be used to create releases
+
+import graph
+import symbols
+
+$cfg := "debug"
+$nsync := "dep/nsync"
+$prefix := ".build/"
+$opt := "1"
+$lto := false
+$asan := false
+$static := false
+$coverage := false
+$compiler := "clang"
+$CC := ["clang"]
+$version := "0.0.0"
+
+$arch := uname -m
+if $arch == "arm64" {
+    $arch = "aarch64"
+}
+if $arch == "amd64" {
+    $arch = "x86_64"
+}
+$platform := uname -s | tr '[:upper:]' '[:lower:]'
+if $platform == "darwin" {
+    $platform = "macos"
+}
+
+$ts := (now)@utc
+
+$target := $arch
+
+# build sy binary
+#
+# This script figures out all source files and packages, and builds a binary.
+fn main
+    --static   (bool)$optStatic  # build with no runtime link dependencies
+    --lto      (bool)$optLTO     # enable link time optimization
+    --asan     (bool)$optASAN    # enable runtime checks
+    --coverage (bool)$optCov     # instrument code for code coverage
+    --compiler  (str)$optComp    # clang or gcc
+    --CC     (spaces)$optCC      # custom compiler command
+    --target    (str)$optTarget  # target arch (x86_64 or aarch64)
+    --version   (str)$optVersion # set this version
+    (str)$optCfg?                # select 'release' or 'debug'
+{
+    $cfg = $optCfg ?? $cfg
+
+    # set defaults
+    set-config $cfg
+
+    # tweak defaults
+    $asan = $asan and $optStatic != true and $optCov != true
+    $static = $static and $optASAN != true
+    if $optComp == null and (fails? clang -v) {
+        $compiler = "gcc"
+    }
+
+    # force options
+    $coverage = $optCov ?? $coverage
+    $lto = $optLTO ?? $lto
+    $static = $optStatic ?? $static
+    $asan = $optASAN ?? $asan
+    $compiler = $optComp ?? $compiler
+    $target = $optTarget ?? $target
+    if $compiler == "gcc" {
+        $CC = ["gcc"]
+    } else if $compiler == "clang" {
+        $CC = ["clang"]
+    }
+    $CC = $optCC ?? $CC
+
+    if $optVersion != null {
+        $version = $optVersion
+    } else if (ok? os stat VERSION) {
+        $version = cat VERSION
+    }
+
+    # validate
+    if $asan and $static {
+        panic "ASAN can't be built statically"
+    }
+    if $target != $arch and $optCC == null {
+        panic "a custom --CC needs to be provided for cross compilation"
+    }
+
+    mkdir -p $prefix
+    graph set (wrap build)
+    time! graph build exe sy
+
+    mv "$prefix/sy" ./sy.$cfg
+    mv "$prefix/info.json" ./sy.$cfg.info
+    ls -lh ./sy.$cfg
+}
+
+fn set-config release {
+    $opt = "3"
+    $prefix = ".build/release/"
+    $lto = true
+}
+
+fn set-config debug {
+    $opt = "0"
+    $prefix = ".build/debug/"
+    $asan = true
+}
+
+fn set-config small {
+    $opt = "s"
+    $prefix = ".build/small/"
+    $lto = true
+}
+
+fn build src $name {
+    $pkg := $name:slashes[..-1]@dashes
+    if $pkg == "." or $pkg == "" {
+        $pkg = "main"
+    }
+    "$basename.c" := $name:slashes[-1]
+    $out := $prefix + $pkg + '-' + $basename + ".o"
+    put $out
+
+    wrap log "\t$compiler\t$name"
+    wrap $CC...
+        -c
+        -std=gnu23
+
+        (copts)...
+
+        # no bit precise floating point, good enough for us
+        -ffast-math
+        -fno-omit-frame-pointer
+
+        -g -ggdb
+        -Wall -Werror
+        -Wno-sign-conversion -Wno-abi
+
+        -I.
+        -I$nsync/public
+
+        -DPKG=($name:slashes[..-1]@slashes@json)
+        -DBUILD_DATE=($ts@json)
+        -DBUILD_VERSION=($version@json)
+
+        -o $out
+        $name
+}
+
+fn build pkg $pkg {
+    $deps... := find-c $pkg
+        | sed 's,^./,,'
+        | for $file -> graph dep src $file
+
+    if (len $deps) == 0 {
+        put "/dev/null"
+        return
+    }
+
+    if $pkg == "." or $pkg == "" {
+        $pkg = "main"
+    }
+
+    $opts := []
+    $opts[] = "-r"
+    if $lto {
+        $opts[] = "-flto=auto"
+    }
+    if $platform == "macos" {
+        $opts[] = "-nostdlib"
+    }
+
+    $out := $prefix + $pkg:slashes@dashes + ".pkg.o"
+    put $out
+    wrap log "\tPKG\t$pkg"
+    wrap $CC... $opts... -o $out $deps...
+}
+
+fn build dep nsync {
+    $output := $prefix + "nsync.a"
+    $dir := "$nsync/builds/$target.$platform.$compiler"
+
+    put $output
+    wrap log "\tDEP\tnsync in $dir"
+    wrap mute! make -BC $dir nsync.a OPT=((copts)@spaces) CC=($CC@spaces)
+    wrap cp "$dir/nsync.a" $output
+}
+
+fn build exe sy {
+    $deps... := find . -type d
+        -not -path "./dep*"
+        -not -path "./.*"
+        -not -path "./build*"
+        -not -path "./__pycache__*"
+        -not -path "./testing*"
+        -mindepth 1
+        | for "./$folder" if [find-c $folder] != [] {
+            graph dep pkg $folder
+        }
+
+    $deps[] = graph dep dep nsync
+
+    $out := $prefix + "sy"
+    put $out
+
+    $libs := list -lm
+
+    if !($compiler == "clang" and $platform == "macos") {
+        $deps[] = "-static-libgcc"
+    }
+    if $platform == "freebsd" {
+        $libs[] = "-lsys"
+    }
+
+    wrap log "\tEXE\tsy"
+    wrap $CC...
+        -ggdb
+        -o $out
+        (copts)...
+        $libs...
+        $deps...
+
+    if $cfg == "small" {
+        wrap strip $out
+    }
+
+    wrap exe-info $out "{$prefix}info.json"
+}
+
+fn exe-info $bin $out {
+    $libc := null
+    if $platform == "linux" {
+        $ldd, _... := try! merge! ldd --version
+        if "musl" in $ldd {
+            $libc = "musl"
+        } else if "GLIBC" in $ldd or "GNU" in $ldd {
+            $libc = "glibc"
+        } else if "uClibc" in $ldd {
+            $libc = "uclibc"
+        }
+    }
+
+    $platformPlus := $platform
+    if $libc != null {
+        $platformPlus += "_$libc"
+    }
+    if $static {
+        $platformPlus += "_static"
+    }
+
+    $info := {
+        sy: $version,
+        name: "$target.$platformPlus.$cfg",
+        platform: $platform,
+        arch: $target,
+        libc: $libc,
+
+        setup: {
+            compiler: $compiler,
+            opt: "-O$opt",
+            lto: $lto,
+            asan: $asan,
+            static: $static,
+            coverage: $coverage,
+        },
+
+        ts: $ts,
+        size: (os stat $bin).size,
+        sha256: (sha256sum $bin):spaces[0],
+    }
+
+    if $platform == "linux" {
+        if $info.libc == "glibc" {
+            $glibc := symbols glibc-min $bin
+            if $glibc > "0.0":semver {
+                $info["min-glibc"] = $glibc
+            }
+        }
+        $info.deps... = ldd $bin | for $line -> $line:columns[0]:tabs[1]
+    } else if $platform == "macos" {
+        $info["min-macos"] = symbols macos-min $bin
+    } else if $platform == "freebsd" {
+        $info.deps = [ldd -f "%o\n" $bin | grep -v vdso]
+        $info["min-freebsd-abi"] = symbols freebsd-min $bin
+    }
+
+    print $info@json > $out
+}
+
+fn find-c $dir {
+    find $dir -maxdepth 1 -name "*.c" -not -name "*_test.c"
+}
+
+fn copts {
+    $opts := ["-O$opt"]
+    if $lto {
+        $opts[] = "-flto=auto"
+    }
+    if $static {
+        $opts[] = "-static"
+    }
+    if $platform == "linux" {
+        $opts += list
+            -fno-plt
+            -D_GNU_SOURCE
+    }
+    if $platform == "freebsd" {
+        $opts += list
+            -pthread
+    }
+    if $compiler == "gcc" {
+        $opts += list
+            -fstrict-flex-arrays
+            -freg-struct-return
+            -fabi-version=10
+            -Wno-array-bounds
+    }
+    if $compiler == "clang" {
+        $opts += list
+            -fdefer-ts
+            -Wno-gnu-variable-sized-type-not-at-end
+            -Wno-initializer-overrides
+    }
+    if $asan and $compiler == "gcc" {
+        $sans := list address leak undefined pointer-compare pointer-subtract
+
+        $opts += list
+            ("-fsanitize=" + $sans@commas)
+            -static-libasan
+            -static-libubsan
+            -static-liblsan
+    }
+    if $asan and $compiler == "clang" {
+        $sans := list address undefined
+
+        $opts += list
+            ("-fsanitize=" + $sans@commas)
+            -static-libsan
+    }
+    if $coverage and $compiler == "clang" {
+        $opts += list -fprofile-instr-generate -fcoverage-mapping
+    }
+    if $target == "x86_64" {
+        $opts += list
+            -maes
+            -march=x86-64-v2
+    } else if $target == "aarch64" {
+        $opts[] = "-march=armv8-a"
+    }
+    put $opts
+}
