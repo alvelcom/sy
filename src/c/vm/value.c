@@ -393,8 +393,8 @@ Value vStrAdd(Zone *zone, Value CONSUME a, Value CONSUME b) {
     defer { VRelease(a); VRelease(b); }
     if (target <= IStrMaxLen) {
         Bytes out = LOCAL(Bytes, ValueSize);
-        BytesWrite(&out, ba);
-        BytesWrite(&out, bb);
+        FixedBytesWriter.Write(&out, ba);
+        FixedBytesWriter.Write(&out, bb);
         return MkStr(NULL, BytesToStr(out));
     } else {
         Bytes out = ZBytes(zone, target);

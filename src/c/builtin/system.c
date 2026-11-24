@@ -19,7 +19,7 @@
 #include "vm/command.h"
 #include "vm/type_error.h"
 
-#if defined(__MACH__)
+#if defined(__MACH__) || defined(__FreeBSD__)
 extern char **environ;
 #endif
 
