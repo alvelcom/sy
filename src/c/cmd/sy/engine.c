@@ -327,7 +327,7 @@ static Error renderSingle(Loader *l, Value location, RichBlock block) {
         } else {
             TRY(RichPrint(
                 block,
-                BOLD, func, " at ",
+                "in ", BOLD, func, " at ",
                 sf->name, ":", info.lineNumber, 
                 ":\n"
             ));

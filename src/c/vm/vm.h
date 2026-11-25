@@ -144,18 +144,18 @@ static inline void VMDefer(VM *vm, CONSUME Value func) {
     APPEND_LOCAL(vm->stack, (MemValue){func});
 }
 
-void VMRunDefers(VM *vm);
+Error VMRunDefers(VM *vm, Error passthrough);
 
 // VMLeave calls all saved defers for this frame and restores vm->stack. Used
 // by callee.
 #define VMLeave(vm) VMLeave_(vm, CODE_LOCATION)
 static inline void VMLeave_(VM *vm, const CodeLocation *cl) {
     Value save = (vm->stack.a - 1)->v;
-    assert(likely(save.type == VSavedFrame));
+    assert(save.type == VSavedFrame);
 
     i32 size = save.data32[2];
     if (vm->stack.len > size) {
-        VMRunDefers(vm);
+        Panicf("VMLeave should not be used with defers");
     }
 
     MCleanAll_(vm->stack, cl);
@@ -167,6 +167,28 @@ static inline void VMLeave_(VM *vm, const CodeLocation *cl) {
         .cap = vm->stack.cap + len + 2,
         .len = len,
     };
+}
+
+#define VMLeaveDefers(vm, err) VMLeaveDefers_(vm, err, CODE_LOCATION)
+static inline Error VMLeaveDefers_(VM *vm, Error err, const CodeLocation *cl) {
+    Value save = (vm->stack.a - 1)->v;
+    assert(save.type == VSavedFrame);
+
+    i32 size = save.data32[2];
+    if (vm->stack.len > size) {
+        err = VMRunDefers(vm, err);
+    }
+
+    MCleanAll_(vm->stack, cl);
+    vm->fakePC = (Value){};
+
+    i32 len = save.data32[1];
+    vm->stack = (MemValues){
+        .a   = vm->stack.a   - len - 2,
+        .cap = vm->stack.cap + len + 2,
+        .len = len,
+    };
+    return err;
 }
 
 static inline void VMArgsSave(VM *vm, i32 reserve) {

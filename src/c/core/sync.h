@@ -59,6 +59,7 @@ TYPE_INFO_PROTO(ThreadUsage);
 
 typedef struct ThreadControl {
     atomic enum ThreadStatus status;
+    volatile bool inDefer;
 
     pthread_t tid;
 
@@ -83,7 +84,19 @@ void ThreadControlWait(ThreadControl *tc);
 
 static always_inline bool IsThreadCanceled() {
     ThreadControl *tc = ThisThread;
-    return tc && tc->status != 0;
+    if (!tc) {
+        return false;
+    }
+    if (likely(!tc->inDefer)) {
+        return tc->status != 0;
+    } else {
+        return tc->status >= TSForceStop;
+    }
+}
+
+static always_inline NSyncNote ThreadStopNote() {
+    assert(ThisThread);
+    return ThisThread->inDefer ? ThisThread->forceStop : ThisThread->stop;
 }
 
 static always_inline bool IsThreadForceStopped() {

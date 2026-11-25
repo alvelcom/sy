@@ -107,9 +107,12 @@ void VMStatAdd(VMStat *to, VMStat from) {
     to->extExecs  += from.extExecs;
 }
 
-void VMRunDefers(VM *vm) {
+Error VMRunDefers(VM *vm, Error passthrough) {
     Value save = (vm->stack.a - 1)->v;
     assert(likely(save.type == VSavedFrame));
+
+    PUSH(bool, ThisThread->inDefer) = true;
+    PUSH(bool, vm->inEnabled) = false;
 
     i32 size = save.data32[2];
     for (; vm->stack.len > size; ) {
@@ -120,9 +123,10 @@ void VMRunDefers(VM *vm) {
         Error err = VCall(vm, func);
         VRelease(func);
         if (err.tab) {
-            Panicf("errors in defers are not properly supported yet: %w", err);
+            passthrough = ErrJoin(passthrough, err);
         }
     }
+    return passthrough;
 }
 
 void GlobalGrowVars(Global *global, i32 target) {

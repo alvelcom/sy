@@ -222,7 +222,7 @@ static Error assign(VM *vm, NodeAssign *assign) {
 Error EvalStmts(VM *vm, NodeStmts stmts) {
     for (i32 i = 0; i < stmts.len; i++) {
         if (IsThreadCanceled()) {
-            return ErrInterrupted;
+            return enrich(vm, stmts.a[i].base->range, ErrInterrupted);
         }
         Error err = EvalStmt(vm, stmts.a[i]);
         if (err.tab) {
@@ -875,9 +875,11 @@ void *pipeThread(void *voidArg) {
     ThreadSetName(S("pipe"));
 
     VM *vm = &arg->vm;
+    arg->err = NoError;
+
     defer {
         ThreadControlDone(ThisThread);
-        VMLeave(vm);
+        arg->err = VMLeaveDefers(vm, arg->err);
         FreeVM(vm);
     };
 
@@ -1867,12 +1869,13 @@ static Error selUpdate(
 
 
 static Error nodeCmdRun(void *self, VM *vm) {
-    defer { VMLeave(vm); }
-
-    PUSH(bool, vm->inEnabled) = false;
-
     NodeCmd *cmd = self;
-    return ErrSkip(EvalCmd(vm, *cmd), MkReturn);
+    Error err = {};
+    {
+        PUSH(bool, vm->inEnabled) = false;
+        err = ErrSkip(EvalCmd(vm, *cmd), MkReturn);
+    }
+    return VMLeaveDefers(vm, err);
 }
 
 IMPLEMENT_CUSTOM(Cmd, NodeCmdCmd, NodeCmd)

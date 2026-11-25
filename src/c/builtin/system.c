@@ -521,6 +521,10 @@ static Error systemRun(void *self, VM *vm) {
         );
     }
 
+    if (IsThreadCanceled()) {
+        return ErrInterrupted;
+    }
+
     Arena a = {};
     char buf[512];
     ArenaAddSpan(&a, buf, sizeof(buf));

@@ -310,7 +310,7 @@ static Error push(Pipe *pipe, PipeItem item) {
             AtomicYield();
             continue;
         }
-        NSyncCVWait(&pipe->canWrite, &pipe->lock, ThisThread->stop);
+        NSyncCVWait(&pipe->canWrite, &pipe->lock, ThreadStopNote());
     }
 
     u32 idx = w % pipe->n;
@@ -364,7 +364,7 @@ static Value next(void *self) {
             return PackIface(ErrEOF);
         }
 
-        NSyncCVWait(&pipe->canRead, &pipe->lock, ThisThread->stop);
+        NSyncCVWait(&pipe->canRead, &pipe->lock, ThreadStopNote());
     }
 
     bool repeat = false;
@@ -438,7 +438,7 @@ static T2(Value, bool) nextBatch(void *self) {
             return (T2(Value, bool)){ PackIface(ErrEOF), false };
         }
 
-        NSyncCVWait(&pipe->canRead, &pipe->lock, ThisThread->stop);
+        NSyncCVWait(&pipe->canRead, &pipe->lock, ThreadStopNote());
     }
 
     bool repeat = false;

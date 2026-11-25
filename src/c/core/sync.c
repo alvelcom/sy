@@ -144,9 +144,6 @@ static bool tcWait(NSyncNote note, ThreadControl *tc) {
 }
 
 void ThreadControlWait(ThreadControl *tc) {
-    if (tcWait(ThisThread->stop, tc)) {
-        return;
-    }
     if (tcWait(ThisThread->forceStop, tc)) {
         return;
     }
@@ -161,7 +158,6 @@ static void intHandler(int signal) {
     lastHits[1] = lastHits[2];
     lastHits[2] = NOW();
     if ((duration)(lastHits[2] - lastHits[0]) < 500 * Millisecond) {
-        fprintf(stderr, "\nsysh: FORCE STOP\n");
         ThreadControlStop(mainThread, TSForceStop);
     } else {
         ThreadControlStop(mainThread, TSUserINT);
