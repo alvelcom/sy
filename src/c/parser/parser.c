@@ -427,6 +427,7 @@ static CommentGroup *commentAfter(parser *p, u32 pos) {
 
 // and now the actual grammar
 
+static bool isXStr(parser *p);
 static bool isBareword(parser *p);
 static bool isCommand(parser *p);
 static bool isDeclaration(parser *p);
@@ -860,6 +861,8 @@ static NodeExpr escapeSequence(parser *p) {
     case '$': out = (Str){ escapes + (int)'$',   1 }; break;
     case '{': out = (Str){ escapes + (int)'{',   1 }; break;
     case '(': out = (Str){ escapes + (int)'(',   1 }; break;
+    case '*': out = (Str){ escapes + (int)'*',   1 }; break;
+    case '~': out = (Str){ escapes + (int)'~',   1 }; break;
     case 'x': {
         if (s.len != 4) {
             errorf(p, "\\x needs exactly two hex digits");
@@ -877,6 +880,7 @@ static NodeExpr escapeSequence(parser *p) {
     i32 begin = p->pos;
     ARENA_NEW(p->a, NodeStr, node) {
         .str = out,
+        .escaped = true,
     };
     next(p);
     node->base = base(p, begin);
@@ -1381,6 +1385,8 @@ static NodeExpr bareword(parser *p) {
     NodeExprs parts = {};
     defer { free(parts.a); }
 
+    bool hasX = false;
+
     i32 begin = p->pos;
     while (!isPrimaryCommandEnd(p)) {
         i32 partBegin = p->pos;
@@ -1395,8 +1401,18 @@ static NodeExpr bareword(parser *p) {
             if (isPrimaryInBareword(p)) {
                 break;
             }
+            bool isX = isXStr(p);
+            hasX = hasX || isX;
+            if (isX && p->pos != partBegin) {
+                break;
+            }
+
             partLast = p->pos;
             next(p);
+
+            if (isX) {
+                break;
+            }
         }
 
         if (p->pos > partBegin) {
@@ -1425,7 +1441,7 @@ static NodeExpr bareword(parser *p) {
     if (parts.len == 0) {
         return (NodeExpr){};
     }
-    if (parts.len == 1) {
+    if (!hasX && parts.len == 1) {
         return parts.a[0];
     }
 
@@ -1844,6 +1860,14 @@ static bool isNumber(parser *p) {
         c = StrNextRune(peekFull(p), NULL);
     }
     return isdigit(c);
+}
+
+static bool isXStr(parser *p) {
+    if (eof(p)) {
+        return false;
+    }
+    rune c = StrNextRune(curText(p), NULL);
+    return c == '~' || c == '*';
 }
 
 static bool isBareword(parser *p) {

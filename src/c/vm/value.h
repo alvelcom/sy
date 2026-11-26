@@ -46,7 +46,7 @@ typedef enum ValueTag : u8 {
     VTIStr = 0b001,
 
     // VTIface allows to wrap any interface in a Value. Please ensure that
-    // object lifetime is longer than Value's lifetime. 
+    // object lifetime is longer than Value's lifetime.
     VTIface = 0b010,
 
     // VTRef is used to reference a VTStored value or some portion of it. When
@@ -92,7 +92,7 @@ typedef enum ValueType {
     // special types
     VNull    = 0,
     VIStr    = VTIStr,
-    VList   = VTList,
+    VList    = VTList,
     VStr     = VTStr,
     VTable   = VTTable,
 
@@ -103,6 +103,7 @@ typedef enum ValueType {
     VIntRange,
     VTime,
     VDuration,
+    VXStr,
 
     VOrderedMap,
     VHashMap,
@@ -225,24 +226,24 @@ typedef struct {
 })
 
 typedef struct { ValueTightPtr tab;  void     *self; } ValueIface;
-typedef struct { ValueTightPtr ptr;  u32 begin, end; } ValueStr; 
-typedef struct { ValueTightPtr ptr;  u32 begin, end; } ValueList; 
+typedef struct { ValueTightPtr ptr;  u32 begin, end; } ValueStr;
+typedef struct { ValueTightPtr ptr;  u32 begin, end; } ValueList;
 
-typedef struct __attribute__ ((packed)) { 
-    ValueTightPtr ptr; 
+typedef struct __attribute__ ((packed)) {
+    ValueTightPtr ptr;
     u16 width : 16;
     u32 begin : (32 - 8);
     u32 end   : (32 - 8);
 } ValueTable;
 
 typedef union ALIGN16 Value {
-    struct { 
+    struct {
         ValueTag   tag : ValueTagBits;
         bool    borrow : 1;
         u8        pad1 : (8 - 1 - ValueTagBits);
         ValueType type : 24;
     };
-    struct { 
+    struct {
         u8 tagBorrow : ValueHdrBits;
         u8 pad2      : (8 - 1 - ValueTagBits);
     };
@@ -310,11 +311,11 @@ typedef struct {
 
 typedef struct ALIGN16 Stored {
     // refCounter tracks how many references to this object exist.
-    u32 refCounter; 
+    u32 refCounter;
 
     // size is how many MemValues this stored has, e.g. size=5 means five
     // Values follow the header, therefore the total size is (5 + 1)*16 bytes.
-    i32 size;       
+    i32 size;
 
     union {
         /* STNormal  */ struct { i32 refsBegin, refsEnd; };
@@ -324,7 +325,7 @@ typedef struct ALIGN16 Stored {
     MemValue a[];
 } Stored, *StoredPtr;
 static_assert(sizeof(Stored) == 16);
- 
+
 #define PackIface(i) ({                                         \
     typeof(i) __iface = (i);                                    \
     PackIface2(__iface.tab, __iface.self);                      \
@@ -338,10 +339,10 @@ static_assert(sizeof(Stored) == 16);
             .ptr = (uintptr_t)(tab_) >> 4,                      \
         },                                                      \
         .self = (void *)(self_)                                 \
-    }}) 
+    }})
 
 static always_inline Interface UnpackIface(Value v) {
-    if (v.tag != VTIface || !v.iface.tab.ptr) {       
+    if (v.tag != VTIface || !v.iface.tab.ptr) {
         return (Interface){};
     }
 
@@ -436,7 +437,7 @@ typedef struct ValueTypeTab {
     Value (*IndexTake)(Value in, isize index); // for batching
 
     Value (*Index)(Value CONSUME in, Value index);
-    Value (*Slice)(Value CONSUME in, Value begin, Value end); 
+    Value (*Slice)(Value CONSUME in, Value begin, Value end);
 
     MemValuePtr (*Append)     (Zone *z, MemValue *in, Error *err);
     MemValuePtr (*IndexUpdate)(Zone *z, MemValue *in, Value CONSUME  index, Error *err);
@@ -633,8 +634,8 @@ static always_inline void VRelease_(Value CONSUME v, const CodeLocation *cl) {
         return;
 
     case (u8)VTTable:
-    case (u8)VTList: 
-    case (u8)VTStr:  
+    case (u8)VTList:
+    case (u8)VTStr:
         s = UnpackTightPtr(v.str.ptr);
         break;
 
@@ -663,7 +664,7 @@ static always_inline Value VReference_(Value v, const CodeLocation *cl) {
     }
     Atomic(add_fetch, Acquire, &s->refCounter, 1);
     VSEEN(v, (CodeLocation *)cl);
-    return v; 
+    return v;
 }
 
 static always_inline Value VUnBorrow(Value v) { return v.borrow ? VReference(v) : v; }
@@ -762,13 +763,14 @@ Value VStrSlice(Value CONSUME in, i32 begin, i32 end);
 bool  VIsSingleLineStr(Value v); // v is str and has no \n
 
 Error VStrRawWrite(Value in, Writer w); // if v is str, print raw
-Error VTermWrite(Value in, Writer w); // if v is str and has no \n, print raw 
-Error VTermPretty(Value in, RichBlock b);                                     
+Error VTermWrite(Value in, Writer w);   // if v is str and has no \n, print raw
+Error VTermWriteln(Value in, Writer w); // + \n
+Error VTermPretty(Value in, RichBlock b);
 Error VStrArgWrite(Value in, Writer w); // if v is str and bareword, print raw
 Error VStrArgPretty(Value in, RichBlock b);
 
 static always_inline Value MkStr(Zone *z, Str s) {
-    if (unlikely(s.len > 15)) {   
+    if (unlikely(s.len > 15)) {
         return MkStrCold(z, s);
     }
 
@@ -823,14 +825,15 @@ MemValuePtr VIndexUpdate(Zone *z, MemValue *in, Value CONSUME index, Error *err)
 Error VIterate (Value CONSUME v, ValueIterator it);
 Error VIterate2(Value CONSUME v, KeyValueIterator it);
 
-Value MkStrFromStrBuf(StrBuf sb);
-Value MkStrFromBytes(Bytes sb);
+Value MkStrFromBytes(Bytes b);
+void  XStrBytesAddEscape(Bytes *b, char x);
+Value MkXStrFromBytes(Bytes b);
 
 void  InitStrBytes(Bytes b);
 Value MkStrFromOffsetBytes(Bytes b, i32 begin, i32 end);
 void  FinalizeStrBytes(Bytes b);
 
-typedef struct { 
+typedef struct {
     Str name;
 } TimeZone;
 extern const TimeZone LocalTimeZone, UTCTimeZone;

@@ -138,6 +138,7 @@ typedef struct NodeStr {
     NodeBase base;
 
     Str str;
+    bool escaped;
 } NodeStr;
 
 typedef struct NodeQuotedStr {

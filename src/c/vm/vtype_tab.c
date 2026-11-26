@@ -17,6 +17,7 @@
 #include "vm/type_maps_proto.h"
 #include "vm/type_numbers_proto.h"
 #include "vm/type_ranges_proto.h"
+#include "vm/type_strs_proto.h"
 #include "vm/type_table_proto.h"
 #include "vm/type_version_proto.h"
 
@@ -187,6 +188,17 @@ static const ValueTypeTab valueTypes[] = {
         .Format = VStrFormat,
         .Pretty = VStrPretty,
         .ToJSON = VStrToJSON,
+        .In     = vStrIn,
+    ),
+
+    [VXStr] = ValueTypeTabWithDefaults(
+        .name   = S("XStr"),
+        .Hash   = VStrHash,
+        .Equal  = VStrEqual,
+        .Compare = VStrCompare,
+        .Format = VStrFormat,
+        .Pretty = VStrPretty,
+        .ToJSON = VXStrToJSON,
         .In     = vStrIn,
     ),
 

@@ -331,6 +331,11 @@ static void consumeEscapeSequence(lexer *l) {
         emit(l, LEscaped);
         break;
 
+    case '*': case '~':  // X Strings
+        add(l);
+        emit(l, LEscaped);
+        break;
+
     case 'U': // 4 byte unicode value, 8 hex digits
         add(l);
         if (8 != (n = addN(l, isHexDigit, 8))) {

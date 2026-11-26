@@ -383,6 +383,13 @@ static void funcRouterAdd(
 static bool pass1Usage(Node n, void *arg);
 static bool pass1Declaration(Node n, void *arg);
 
+static bool strJoinable(NodeExpr expr) {
+    if (expr.type != NStr) {
+        return false;
+    }
+    return !(StrEqual(expr.str->str, S("*")) || StrEqual(expr.str->str, S("~")));
+}
+
 static void quotedStr(NodeQuotedStr *qs, struct pass *ctx) {
     i32 j = 0;
     for (i32 i = 0; i < qs->parts.len; i++) {
@@ -390,7 +397,7 @@ static void quotedStr(NodeQuotedStr *qs, struct pass *ctx) {
         NodeWalk(cur._node, pass1Usage, ctx);
 
         NodeExpr prev = j > 0 ? qs->parts.a[j - 1] : (NodeExpr){};
-        if (cur.type == NStr && prev.type == NStr) {
+        if (strJoinable(cur) && strJoinable(prev)) {
             prev.str->str = StrAppend(ctx->arena, prev.str->str, cur.str->str);
         } else {
             qs->parts.a[j++] = cur;
@@ -406,7 +413,7 @@ static void word(NodeWord *w, struct pass *ctx) {
         NodeWalk(cur._node, pass1Usage, ctx);
 
         NodeExpr prev = j > 0 ? w->exprs.a[j - 1] : (NodeExpr){};
-        if (cur.type == NStr && prev.type == NStr) {
+        if (strJoinable(cur) && strJoinable(prev)) {
             prev.str->str = StrAppend(ctx->arena, prev.str->str, cur.str->str);
         } else {
             w->exprs.a[j++] = cur;

@@ -13,6 +13,7 @@
 #include "vm/type_list_proto.h"
 #include "vm/type_maps_proto.h"
 #include "vm/type_numbers_proto.h"
+#include "vm/type_strs_proto.h"
 
 typedef enum : u8 {
     OUnary = 0,

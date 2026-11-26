@@ -123,23 +123,13 @@ Error SinkPut(Sink *sink, CONSUME Value v) {
         sink->dirty = false;
     }
 
-    if (VIsSingleLineStr(v)) {
-        Str s = VStrRef(&v);
-        return UNTIL_ERROR(
-            FPuts(s, w),
-            FPutLit("\n", w)
-        );
-    }
-
-    if (RichBlockSupports(w)) {
-        RichBlock block = NewRichBlock(w);
-        Error err1 = VTypeTab(v)->Pretty(v, block);
-        Error err2 = EndRichBlock(w, block);
-        return ErrJoin3(err1, err2, ICALL(w, Write, B("\n")));
+    if (VIsSingleLineStr(v) || !RichBlockSupports(w)) {
+        return VTermWriteln(v, w);
     } else {
-        return UNTIL_ERROR(
-            VTypeTab(v)->Format(v, F(), w),
-            FPutLit("\n", w)
+        RichBlock block = NewRichBlock(w);
+        return ERR_JOIN(
+            VTermPretty(v, block),
+            EndRichBlock(w, block)
         );
     }
 }

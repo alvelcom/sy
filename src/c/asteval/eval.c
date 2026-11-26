@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "core/buffered_io.h"
+#include "core/bytes.h"
 #include "core/defer.h"
 #include "core/error.h"
 #include "core/freer.h"
@@ -1077,34 +1078,6 @@ static Error redirect(VM *vm, NodeRedirect *redir) {
  * Expressions
  */
 
-Error EvalWord(VM *vm, MemValue *out, NodeWord w) {
-    assert(w.exprs.len);
-
-    if (w.exprs.len == 1) {
-        Value cur = expression(vm, w.exprs.a[0]);
-        Error err = AS(cur, Error);
-        if (err.tab) {
-            return err;
-        }
-        MSet(out, cur);
-        return NoError;
-    }
-
-    Bytes buf = ZBytes(vm->zone, 0);
-    Writer wr = MkIface(BytesWriter, &buf);
-    for (i32 i = 0; i < w.exprs.len; i++) {
-        Value cur = expression(vm, w.exprs.a[i]);
-        Error err = AS(cur, Error);
-        if (err.tab) {
-            return err;
-        }
-        defer { VRelease(cur); }
-        TRY(VStrRawWrite(cur, wr));
-    }
-    MSet(out, MkStrFromBytes(buf));
-    return NoError;
-}
-
 Error EvalExpr(VM *vm, MemValue *out, NodeExpr expr) {
     Value v = expression(vm, expr);
     Error err = AS(v, Error);
@@ -1115,21 +1088,74 @@ Error EvalExpr(VM *vm, MemValue *out, NodeExpr expr) {
     return NoError;
 }
 
+static bool strIsX(Str s) {
+    return StrEqual(s, S("*")) || StrEqual(s, S("~"));
+}
+
+Error EvalWord(VM *vm, MemValue *out, NodeWord w) {
+    assert(w.exprs.len);
+
+    bool isXStr = false;
+    Bytes buf = ZBytes(vm->zone, 0);
+    Writer wr = MkIface(BytesWriter, &buf);
+    for (i32 i = 0; i < w.exprs.len; i++) {
+        NodeExpr part = w.exprs.a[i];
+        if (part.type == NStr) {
+            if (strIsX(part.str->str)) {
+                isXStr = true;
+                XStrBytesAddEscape(&buf, part.str->str.a[0]);
+            } else {
+                BytesWrite(&buf, StrToBytes(part.str->str));
+            }
+            continue;
+        }
+
+        Value cur = expression(vm, part);
+        Error err = AS(cur, Error);
+        if (err.tab) {
+            free(buf.a);
+            return err;
+        }
+        defer { VRelease(cur); }
+        err = VStrRawWrite(cur, wr);
+        if (err.tab) {
+            free(buf.a);
+            return err;
+        }
+    }
+
+    MSet(out, isXStr ? MkXStrFromBytes(buf) : MkStrFromBytes(buf));
+    return NoError;
+}
+
 static Value quotedStr(VM *vm, NodeQuotedStr *s) {
     if (s->parts.len == 0) {
         return MkIStrLit("");
     }
-    if (s->parts.len == 1 && s->parts.a[0].type == NStr) {
-        NodeStr *str = s->parts.a[0].str;
-        return MkStr(vm->zone, str->str);
-    }
     if (s->parts.len == 1) {
-        return expression(vm, s->parts.a[0]);
+        NodeExpr part = s->parts.a[0];
+        if (part.type != NStr) {
+            return expression(vm, s->parts.a[0]);
+        } else if (!part.str->escaped) {
+            return MkStr(vm->zone, part.str->str);
+        }
     }
 
+    bool isXStr = false;
     Bytes buf = ZBytes(vm->zone, 24);
     for (i32 i = 0; i < s->parts.len; i++) {
-        Value cur = expression(vm, s->parts.a[i]);
+        NodeExpr part = s->parts.a[i];
+        if (part.type == NStr) {
+            if (part.str->escaped && strIsX(part.str->str)) {
+                isXStr = true;
+                XStrBytesAddEscape(&buf, part.str->str.a[0]);
+            } else {
+                BytesWrite(&buf, StrToBytes(part.str->str));
+            }
+            continue;
+        }
+
+        Value cur = expression(vm, part);
         defer { VRelease(cur); }
         Error err = AS(cur, Error);
         if (err.tab) {
@@ -1142,7 +1168,8 @@ static Value quotedStr(VM *vm, NodeQuotedStr *s) {
             return PackIface(err);
         }
     }
-    return MkStrFromBytes(buf);
+
+    return isXStr ? MkXStrFromBytes(buf) : MkStrFromBytes(buf);
 }
 
 static Value binaryGeneric(VM *vm, NodeBinary *binary) {
