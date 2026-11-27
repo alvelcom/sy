@@ -17,6 +17,7 @@
 #include "core/system.h"
 
 #include "vm/command.h"
+#include "vm/type_dir_proto.h"
 #include "vm/type_error.h"
 
 #if defined(__MACH__) || defined(__FreeBSD__)
@@ -401,7 +402,7 @@ static T2(int, Error) getSinkFD(
     return (T2(int, Error)){ fds[1] };
 }
 
-Error JobsRun(Jobs jobs) {
+static Error JobsRun(Jobs jobs) {
     Error out = {};
     for (i32 i = 0; i < jobs.len; i++) {
         Error err = ICALL(jobs.a[i], Do);
@@ -410,11 +411,25 @@ Error JobsRun(Jobs jobs) {
     return out;
 }
 
+
+bool globFound(void *self, ZStr path) {
+    CStrs *list = self;
+    Bytes buf = MAKE_SLICE(Bytes, 0, path.len + 1);
+    BytesWrite(&buf, StrToBytes(path));
+    APPEND(buf, '\0');
+    APPEND(*list, buf.a);
+    return false;
+}
+
+static Error glob(VM *vm, Value pattern, CStrs *list) {
+    return VDirGlob(vm->cwd.v, pattern, globFound, list);
+}
+
 struct envAppend {
     Arena *arena;
     CStrs environ;
 };
-Error envAppend(void *self, Value CONSUME name, Value CONSUME value) {
+static Error envAppend(void *self, Value CONSUME name, Value CONSUME value) {
     struct envAppend *ea = self;
     if (!VIsStr(name)) {
         return Errorf(
@@ -507,12 +522,41 @@ reportError:
 }
 
 static Error systemRun(void *self, VM *vm) {
-    ExValues args = vm->argstack;
-    i32 len = ExValuesLen(args);
     defer { VMArgsRestore(vm); }
-    if (len == 0) {
+    if (IsThreadCanceled()) {
+        return ErrInterrupted;
+    }
+
+    CStrs argv = {};
+    defer {
+        for (i32 i = 0; i < argv.len; i++) {
+            free(argv.a[i]);
+        }
+        free(argv.a);
+    }
+
+    for (;;) {
+        Value v = VMArgsPop(vm, 0);
+        if (VType(v) == VEnd) {
+            break;
+        }
+        defer { VRelease(v); }
+
+        if (VType(v) == VXStr) {
+            TRY(glob(vm, v, &argv));
+        } else {
+            Bytes buf = {};
+            TRY(VStrRawWrite(v, MkIface(BytesWriter, &buf)));
+            APPEND(buf, '\0');
+            APPEND(argv, buf.a);
+        }
+    }
+    if (argv.len == 0) {
         return Errorf("system", "no arguments provided -- nothing to execute");
     }
+    APPEND(argv, NULL);
+    argv.len--;
+
     if (!VIsMap(vm->env.v)) {
         return Errorf(
             "system",
@@ -520,32 +564,8 @@ static Error systemRun(void *self, VM *vm) {
             VTypeName(vm->env.v)
         );
     }
-
-    if (IsThreadCanceled()) {
-        return ErrInterrupted;
-    }
-
     Arena a = {};
-    char buf[512];
-    ArenaAddSpan(&a, buf, sizeof(buf));
-    defer { FreeArena(&a); };
-    char **argv = ARENA_ALLOC_N(&a, char *, len + 1);
-    i32 i = 0;
-    for (
-        ExIter it = ExIterRBegin(args);
-        ExIterIsValid(args, it);
-        ExIterRNext(args, &it)
-    ) {
-        ArenaBytes buf = { {}, &a };
-        Writer w = MkIface(ArenaBytesWriter, &buf);
-        TRY(VStrRawWrite(ExIterBorrow(args, it), w));
-        TRY(ICALL(w, Write, B("\0")));
-        argv[i++] = buf.buf.a;
-    }
-
-    assert(i == len);
-    argv[len] = NULL;
-
+    defer { FreeArena(&a); }
     struct envAppend envAppender = {
         .arena = &a,
         .environ = ARENA_MAKE_SLICE(&a, CStrs, 0, VLen(vm->env.v) + 1),
@@ -558,12 +578,6 @@ static Error systemRun(void *self, VM *vm) {
 
     Jobs beforeWait = LOCAL(Jobs, 10);
     Jobs afterWait  = LOCAL(Jobs, 10);
-
-    /* FPrintf(StdErr, "+"); */
-    /* for (i32 i = 0; i < len; i++) { */
-    /*     FPrintf(StdErr, " %zq", argv[i]); */
-    /* } */
-    /* FPrintf(StdErr, "\n"); */
 
     pid_t pid = -1;
     int statusPipe[2] = {};
@@ -590,7 +604,7 @@ static Error systemRun(void *self, VM *vm) {
     case 0:
         child(
             in._1, out._1, err_._1, VDirRef(vm->cwd.v).a,
-            argv, envAppender.environ.a, statusPipe[1]
+            argv.a, envAppender.environ.a, statusPipe[1]
         ); 
         PANICF("not reachable");
     case -1:
@@ -630,18 +644,18 @@ static Error systemRun(void *self, VM *vm) {
     if (status != 0 && execErr.tab == NULL) {
         if (WIFEXITED(status)) {
             execErr = Errorf(
-                "system", "%zs exited with code %d", argv[0], WEXITSTATUS(status)
+                "system", "%zs exited with code %d", argv.a[0], WEXITSTATUS(status),
             );
         } else if (WIFSIGNALED(status)) {
             int signal = WTERMSIG(status);
             if (signal != SIGPIPE) {
                 execErr = Errorf(
                     "system", "%zs was terminated by %v",
-                    argv[0], SignalErr(signal)
+                    argv.a[0], SignalErr(signal)
                 );
             }
         } else {
-            execErr = Errorf("system", "%zs has been cooked", argv[0]);
+            execErr = Errorf("system", "%zs has been cooked", argv.a[0]);
         }
     }
     return ErrJoin3(execErr, beforeErr, ErrSkip(JobsRun(afterWait), ErrEnough));

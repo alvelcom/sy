@@ -36,7 +36,7 @@ typedef union Operation {
     UnaOperation una;
     BinOperation bin;
     MutOperation mut;
-} Operation; 
+} Operation;
 
 typedef struct {
     OpKey     key;

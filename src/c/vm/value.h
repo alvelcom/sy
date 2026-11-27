@@ -392,8 +392,9 @@ Str ValueTypeName(Value v);
 Error ValueFormatAsJSON(Value v, struct Format f, Writer w);
 Error ValueIfaceFormat(ValueIface v, struct Format f, Writer w);
 
-IMPLEMENT_PROTO(Formatter, ValueFormatter,     Value);
-IMPLEMENT_PROTO(Formatter, ValueJSONFormatter, Value);
+IMPLEMENT_PROTO(Formatter, ValueFormatter,       Value);
+IMPLEMENT_PROTO(Formatter, ValueJSONFormatter,   Value);
+IMPLEMENT_PROTO(Formatter, ValueStrRawFormatter, Value);
 
 IMPLEMENT_PROTO(Freer, MemValueFreer, MemValue);
 IMPLEMENT_PROTO(Freer, ValueFreer,    Value);
@@ -826,7 +827,7 @@ Error VIterate (Value CONSUME v, ValueIterator it);
 Error VIterate2(Value CONSUME v, KeyValueIterator it);
 
 Value MkStrFromBytes(Bytes b);
-void  XStrBytesAddEscape(Bytes *b, char x);
+Error XStrBytesAddEscape(Bytes *b, char x);
 Value MkXStrFromBytes(Bytes b);
 
 void  InitStrBytes(Bytes b);
@@ -880,5 +881,6 @@ Str VDirRef(Value v);
 Value MkCWD(Zone *z);
 Value VChangeDir(Zone *z, CONSUME Value cwd, Str path);
 T2(int, Error) OpenAt(Value cwd, Value name, int flags, mode_t mode);
+Value VDirGlobSingle(Value cwd, Value pattern);
 
 T2(Value, Error) FastUnJSON(Zone *z, Reader r);

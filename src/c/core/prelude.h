@@ -252,6 +252,7 @@ DEFINE_SLICE(Str,  Strs);
 DEFINE_SLICE(Str2, Str2s);
 DEFINE_SLICE(Strs, Strss);
 DEFINE_SLICE(CStr, CStrs);
+DEFINE_SLICE(ZStr, ZStrs);
 DEFINE_SLICE(i32,  i32s);
 DEFINE_SLICE(i64,  i64s);
 DEFINE_SLICE(u32,  u32s);
@@ -407,11 +408,11 @@ DEFINE_SLICE(charPtr, charPtrs);
     slice name = { _local##name, 0, size };
 
 #define MAKE_SLICE(slice, len_, cap_) ({                        \
-    usize cap = MAX(1, cap_);                                   \
-    usize len = (len_);                                         \
+    isize cap = MAX((isize)1, (isize)cap_);                     \
+    isize len = (len_);                                         \
     SliceItem_##slice *ptr;                                     \
     constexpr usize align = alignof(typeof(*ptr)) < 16 ? 16 : alignof(typeof(*ptr)); \
-    usize size = ROUNDUP(align, cap * sizeof(*ptr));            \
+    isize size = ROUNDUP(align, cap * sizeof(*ptr));            \
     ptr = aligned_alloc(align, size);                           \
     assert(ptr != NULL);                                        \
     if (len > 0) memset(ptr, 0, len * sizeof(*ptr));            \

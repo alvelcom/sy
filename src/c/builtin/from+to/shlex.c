@@ -207,7 +207,7 @@ static Error joinWrite(void *self, Value CONSUME v) {
     static const Str safeChars = S("_+-/%:=@,.");
     bool safe = true;
     for (isize i = 0; i < tmp.len; ) {
-        rune r = StrNextRune(tmp, &i); 
+        rune r = StrNextRune(tmp, &i);
         UnicodeCategory cat = RuneGeneralCategory(r);
         if (cat == UnicodeL || cat == UnicodeM || cat == UnicodeN) {
             continue;
@@ -223,7 +223,7 @@ static Error joinWrite(void *self, Value CONSUME v) {
         BytesWrite(&state->result, StrToBytes(tmp));
         return NoError;
     }
-    
+
     Bytes result = state->result;
     ZBYTES_APPEND(vm->zone, result, '"');
     for (isize i = 0; i < tmp.len; i++) {

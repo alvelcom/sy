@@ -268,10 +268,10 @@ Error VStrPretty(Value in, RichBlock b) {
             unsigned char c = s.a[end];
             if (VType(in) == VXStr && (c == XSTR_STAR || c == XSTR_TILDE)) {
                 TRY(RichPrint(
-                    b, 
+                    b,
                     NO_BREAK, S("\\"),
                     NO_BREAK, RED, c == XSTR_STAR ? S("*") : S("~")
-                )); 
+                ));
                 begin++;
                 continue;
             }
@@ -298,9 +298,48 @@ Error VStrPretty(Value in, RichBlock b) {
 }
 
 Error VStrFormat(Value in, struct Format fmt, Writer w) {
+    TRY(FPutLit("\"", w));
+
     Str s = VStrRef(&in);
-    fmt.verb = 'q';
-    return FormatStr(w, fmt, s);
+    for (isize begin = 0; begin < s.len; ) {
+        isize end = begin;
+        for (; end < s.len && !shouldEscapeChar(s.a[end]); end++);
+
+        if (begin != end) {
+            TRY(FPuts(SUBSLICE(s, begin, end), w));
+            begin = end;
+        }
+        if (end < s.len) {
+            unsigned char c = s.a[end];
+            if (VType(in) == VXStr && (c == XSTR_STAR || c == XSTR_TILDE)) {
+                TRY(FPut(
+                    c == XSTR_STAR ? B("\\*") : B("\\~"),
+                    w
+                ));
+                begin++;
+                continue;
+            }
+            Str replace = {};
+            switch (c) {
+            case '"':  replace = S("\\\""); break;
+            case '\\': replace = S("\\\\"); break;
+            case '\n': replace = S("\\n");  break;
+            case '\r': replace = S("\\r");  break;
+            case '\t': replace = S("\\t");  break;
+            case '\e': replace = S("\\e");  break;
+            case '\b': replace = S("\\b");  break;
+            }
+            if (replace.len) {
+                TRY(FPuts(replace, w));
+            } else {
+                TRY(FPutLit("\\x", w));
+                TRY(FormatU64(w, F(.verb='x', .zero=true, .width=2), c));
+            }
+            begin++;
+        }
+    }
+
+    return FPutLit("\"", w);
 }
 
 Error VIStrToJSON(register Value in, Writer w) {
@@ -632,14 +671,19 @@ Value2 VCompoundSplitOption(Zone *z, CONSUME Value v) {
  * XStr
  */
 
-void XStrBytesAddEscape(Bytes *b, char x) {
+Error XStrBytesAddEscape(Bytes *b, char x) {
     if (x == '*') {
         APPEND(*b, XSTR_STAR);
     } else if (x == '~') {
+        isize len = b->len - ValueSize;
+        if (len != 0) {
+            return Errorf("xstr", "~ must come first");
+        }
         APPEND(*b, XSTR_TILDE);
     } else {
         Panicf("invalid char '%r' (0x%02X)", x, x);
     }
+    return NoError;
 }
 
 Value MkXStrFromBytes(Bytes b) {

@@ -1,16 +1,9 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2024-2026 Pavel Khusainov
 
-#include <errno.h>
-#include <fcntl.h>
-#include <stdio.h>
-#include <sys/param.h>
-#include <unistd.h>
-
 #include "core/buffered_io.h"
 #include "core/bytes.h"
 #include "core/defer.h"
-#include "core/fs.h"
 #include "core/hash.h"
 #include "core/reflection.h"
 
@@ -52,6 +45,12 @@ static Error valueFormatAsJSON(void *self, struct Format fmt, Writer w) {
     return ValueFormatAsJSON(*(Value *)self, fmt, w);
 }
 
+static Error valueFormatAsStrRaw(void *self, struct Format fmt, Writer w) {
+    assert(self);
+    Value *in = self;
+    return VStrRawWrite(*in, w);
+}
+
 TYPE_INFO(Stored);
 TYPE_INFO(Value,    .Format = valueFormat);
 TYPE_INFO(MemValue, .Format = valueFormatAsJSON);
@@ -70,6 +69,11 @@ END_IMPLEMENT
 IMPLEMENT_CUSTOM(Formatter, ValueJSONFormatter, Value)
     .selfTI = &ValueTI,
     .Format = valueFormatAsJSON,
+END_IMPLEMENT
+
+IMPLEMENT_CUSTOM(Formatter, ValueStrRawFormatter, Value)
+    .selfTI = &ValueTI,
+    .Format = valueFormatAsStrRaw,
 END_IMPLEMENT
 
 //
@@ -821,104 +825,4 @@ Value MkHeapFrame(Zone *z, i32 vars) {
         .data = vars,
         .ptr = s
     }};
-}
-
-
-//
-// Directory support
-//
-
-static Value mkDir(Zone *z, Str path) {
-    assert(path.len < INT32_MAX);
-
-    // extra 1 to have a null terminated string
-    u32 size = ((u32)ValueSize-1 + (u32)path.len+1) / ValueSize;
-    Stored *s = ZAlloc(z, VDir, 1 + size);
-    memcpy(&s->a[0], path.a, path.len);
-
-    Value v = (Value){.ref = {
-        .hdr = VTPlainHdr(VDir),
-        .data = path.len,
-        .ptr = s,
-    }};
-
-    return v;
-}
-
-ZStr VDirRef(Value v) {
-    assert(VType(v) == VDir);
-    Stored *s = v.ref.ptr;
-    return (ZStr){ (void *)&s->a[0], v.ref.data };
-}
-
-Value MkCWD(Zone *z) {
-    char buf[PATH_MAX];
-    char *name = getcwd(buf, sizeof(buf));
-    if (!name) {
-        return PackIface(Errorf(
-            "dir", "can't get current directory name: %w", LastErrNo()
-        ));
-    }
-    i32 len = strlen(name);
-
-    if (access(name, X_OK)) {
-        return PackIface(Errorf(
-            "dir", "can't open the current directory: %w", LastErrNo()
-        ));
-    }
-    int fd = open(name, O_CLOEXEC | O_DIRECTORY | O_RDONLY);
-    if (fd < 0) {
-        return PackIface(Errorf(
-            "dir", "can't open the current directory: %w", LastErrNo()
-        ));
-    }
-    close(fd);
-
-    return mkDir(z, (Str){name, len});
-}
-
-Value VChangeDir(Zone *z, CONSUME Value cwd, Str path) {
-    Arena a = {};
-    char buf[512];
-    ArenaAddSpan(&a, buf, sizeof(buf));
-    defer {
-        VRelease(cwd);
-        FreeArena(&a);
-    }
-
-    Str new = PathJoin(&a, VDirRef(cwd), path);
-    if (access(new.a, X_OK)) {
-        return PackIface(Errorf(
-            "dir", "can't change directory: %w", LastErrNo()
-        ));
-    }
-
-    int fd = open(new.a, O_CLOEXEC | O_RDONLY | O_DIRECTORY);
-    if (fd < 0) {
-        return PackIface(Errorf(
-            "dir", "can't change directory: %w", LastErrNo()
-        ));
-    }
-    close(fd);
-
-    return mkDir(z, new);
-}
-
-T2(int, Error) OpenAt(Value cwd, Value name, int flags, mode_t mode) {
-    assert(VType(cwd) == VDir);
-    assert(VIsStr(name));
-
-    Arena a = {};
-    char buf[512];
-    ArenaAddSpan(&a, buf, sizeof(buf));
-    defer { FreeArena(&a); }
-
-    Str full = PathJoin(&a, VDirRef(cwd), VStrRef(&name));
-    int fd = open(full.a, flags, mode);
-    if (fd < 0) {
-        Error err = LastErrNo();
-        err = Errorf("open", "can't open %q: %w", full, err);
-        return (T2(int, Error)){ 0, err };
-    }
-    return (T2(int, Error)){ fd };
 }

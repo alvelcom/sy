@@ -61,3 +61,5 @@ static always_inline Str BytesToStr(Bytes b) {
 #define CStr(s, buf) StrCStr(s, buf, sizeof(buf))
 #define EmptyStr ((Str){0})
 
+
+#define ZBYTES_APPEND_ZERO(buf) do { APPEND(buf, '\0'); (buf).len--; }

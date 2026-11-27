@@ -28,6 +28,7 @@ extern CmdRouter JobsRouter, OSRouter, StrRouter, RuntimeRouter;
 
 extern OptMapper BreakOpts;
 extern OptMapper ConcatOpts, ContinueOpts;
+extern OptMapper GlobOpts;
 extern OptMapper HashOpts;
 extern OptMapper LenOpts, LogOpts, ListOpts;
 extern OptMapper MaxOpts, MinOpts;
@@ -42,6 +43,7 @@ static const CmdName builtinEntries[] = {
     { S("continue"),MkIface(OptMapperCmd, &ContinueOpts), .skip = true },
     { S("false"),   MkIface(FalseCmd,     EMPTY), .skip = true },
     { S("from"),    MkIface(CmdRouterCmd, &FromRouter) },
+    { S("glob"),    MkIface(OptMapperCmd, &GlobOpts) },
     { S("hash"),    MkIface(OptMapperCmd, &HashOpts) },
     { S("jobs"),    MkIface(CmdRouterCmd, &JobsRouter) },
     { S("len"),     MkIface(OptMapperCmd, &LenOpts) },

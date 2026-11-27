@@ -151,9 +151,7 @@ fn build src $name {
 }
 
 fn build pkg $pkg {
-    $deps... := find-c $pkg
-        | sed 's,^./,,'
-        | for $file -> graph dep src $file
+    $deps := [find-c $pkg | for $file -> graph dep src $file]
 
     if (len $deps) == 0 {
         put "/dev/null"
@@ -291,7 +289,8 @@ fn exe-info $bin $out {
 }
 
 fn find-c $dir {
-    find $dir -maxdepth 1 -name "*.c" -not -name "*_test.c"
+    glob ./$dir/*.c
+        | for "./$file" if "_test.c" not in $file -> $file
 }
 
 fn copts {

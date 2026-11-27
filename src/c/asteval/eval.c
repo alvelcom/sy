@@ -1088,8 +1088,8 @@ Error EvalExpr(VM *vm, MemValue *out, NodeExpr expr) {
     return NoError;
 }
 
-static bool strIsX(Str s) {
-    return StrEqual(s, S("*")) || StrEqual(s, S("~"));
+static bool strIsX(Str s, bool first) {
+    return StrEqual(s, S("*")) || (first && StrEqual(s, S("~")));
 }
 
 Error EvalWord(VM *vm, MemValue *out, NodeWord w) {
@@ -1097,13 +1097,15 @@ Error EvalWord(VM *vm, MemValue *out, NodeWord w) {
 
     bool isXStr = false;
     Bytes buf = ZBytes(vm->zone, 0);
+    defer { free(buf.a); }
+
     Writer wr = MkIface(BytesWriter, &buf);
     for (i32 i = 0; i < w.exprs.len; i++) {
         NodeExpr part = w.exprs.a[i];
         if (part.type == NStr) {
-            if (strIsX(part.str->str)) {
+            if (strIsX(part.str->str, i == 0)) {
                 isXStr = true;
-                XStrBytesAddEscape(&buf, part.str->str.a[0]);
+                TRY(XStrBytesAddEscape(&buf, part.str->str.a[0]));
             } else {
                 BytesWrite(&buf, StrToBytes(part.str->str));
             }
@@ -1113,18 +1115,17 @@ Error EvalWord(VM *vm, MemValue *out, NodeWord w) {
         Value cur = expression(vm, part);
         Error err = AS(cur, Error);
         if (err.tab) {
-            free(buf.a);
             return err;
         }
         defer { VRelease(cur); }
         err = VStrRawWrite(cur, wr);
         if (err.tab) {
-            free(buf.a);
             return err;
         }
     }
 
     MSet(out, isXStr ? MkXStrFromBytes(buf) : MkStrFromBytes(buf));
+    buf.a = NULL;
     return NoError;
 }
 
@@ -1146,7 +1147,7 @@ static Value quotedStr(VM *vm, NodeQuotedStr *s) {
     for (i32 i = 0; i < s->parts.len; i++) {
         NodeExpr part = s->parts.a[i];
         if (part.type == NStr) {
-            if (part.str->escaped && strIsX(part.str->str)) {
+            if (part.str->escaped && strIsX(part.str->str, true)) {
                 isXStr = true;
                 XStrBytesAddEscape(&buf, part.str->str.a[0]);
             } else {
