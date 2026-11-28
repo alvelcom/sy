@@ -7,6 +7,7 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <sys/wait.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "core/arena.h"
@@ -21,6 +22,8 @@
 
 #include "ast/printer.h"
 #include "vm/command.h"
+#include "vm/type_strs_proto.h"
+#include "vm/type_dir_proto.h"
 
 #include "cmd/sy/completion.h"
 #include "cmd/sy/pathlookup.h"
@@ -30,18 +33,30 @@
 TYPE_INFO_IFACE(CmdCompleter);
 
 /*
+ * Command completion
+ */
+
+static T2(Completions, Freer) chainComplete(CmdCompleter comp, Strs words) {
+    if (!comp.tab) {
+        return NoCompletions;
+    }
+    return ICALL(comp, Complete, words);
+}
+
+/*
  * TreeCompleter
  */
 
 typedef struct {
     VarDefs *vars;
-    
+
     Str src;
     i32 pos;
 
     Nodes stack;
 
     CmdCompleter cmdCompleter;
+    CmdCompleter fileCompleter;
 } treeCompleterState;
 
 static CompleteResult compVar(treeCompleterState *arg) {
@@ -141,7 +156,7 @@ static i32 completionCmpDisplay(const void *a, const void *b, void *extra) {
 static Completions joinByDescription(Arena *a, Completions comps) {
     if (comps.len == 0) {
         return (Completions){};
-    } else if (comps.len < 10) { 
+    } else if (comps.len < 10) {
         QSORT(comps, completionCmpDisplay, NULL);
         return comps;
     }
@@ -198,7 +213,6 @@ static CompleteResult compExec(treeCompleterState *arg, i32 execIdx) {
     }
 
     T2(Completions, Freer) ret = ICALL(arg->cmdCompleter, Complete, words);
-
     Arena *a = ArenaFromFreer(ret._2);
     Completions out = joinByDescription(a, ret._1);
     Str common = {};
@@ -222,53 +236,18 @@ static CompleteResult compExec(treeCompleterState *arg, i32 execIdx) {
 static CompleteResult compLocalFile(
     treeCompleterState *arg, Str path, i32 beginPos, i32 endPos
 ) {
-    Str dirname = S(".");
-    Str prefix = S("");
-    Str search = path;
-    isize idx = StrLastIndexByte(path, '/');
-    if (idx >= 0) {
-        dirname = SUBSLICE(path, 0, idx);
-        prefix = SUBSLICE(path, 0, idx + 1);
-        search = SUBSLICE(path, idx + 1, path.len);
-    }
+    Strs words = LOCAL(Strs, 1);
+    APPEND_LOCAL(words, path);
+    T2(Completions, Freer) ret = chainComplete(arg->fileCompleter, words);
+    Completions comps = ret._1;
+    Arena *a = ArenaFromFreer(ret._2);
 
-    Arena *a = NewArena();
-
-    DIR *dir = opendir(CStrCopy(a, dirname));
-    if (!dir) {
-        FreeArena(a);
-        return (CompleteResult){};
-    }
-    defer { closedir(dir); }
-
-    Completions out = {};
     Str common = {};
-    bool isFolder = false; // used only for a single match
+    for (i32 i = 0; i < comps.len; i++) {
+        Str fullpath = comps.a[i].text;
+        common = i == 0 ? fullpath : StrCommonPrefix(common, fullpath);
 
-    struct dirent *item;
-    while ((item = readdir(dir))) {
-        Str file = { item->d_name, strnlen(item->d_name, sizeof(item->d_name)) };
-        if (!StrHasPrefix(file, search)) {
-            continue;
-        }
-
-        isFolder = item->d_type == DT_DIR;
-        Str fullpath = APrintf(a, "%s%s", prefix, file);
-        common = out.len == 0 ? fullpath : StrCommonPrefix(common, fullpath);
-
-        Completion c = {
-            .text = StrReplaceIndex(a, arg->src, beginPos, endPos, fullpath),
-            .display = StrCopy(a, file),
-        };
-        APPEND_ARENA(a, out, c);
-    }
-
-    if (out.len > 1) {
-        QSORT(out, completionCmpDisplay, NULL);
-    }
-
-    if (out.len == 1) {
-        common = APrintf(a, "%s%s", common, isFolder ? S("/") : S(" "));
+        comps.a[i].text = StrReplaceIndex(a, arg->src, beginPos, endPos, fullpath);
     }
 
     Str immediate = {};
@@ -276,7 +255,7 @@ static CompleteResult compLocalFile(
         immediate = StrReplaceIndex(a, arg->src, beginPos, endPos, common);
     }
 
-    return (CompleteResult){ immediate, out, MkIface(ArenaFreer, a) };
+    return (CompleteResult){ immediate, comps, MkIface(ArenaFreer, a) };
 }
 
 static CompleteResult compRedirect(treeCompleterState *arg, i32 idx) {
@@ -374,6 +353,7 @@ static CompleteResult TreeComplete(void *self, Str in, i32 pos) {
 
     treeCompleterState arg = {
         .cmdCompleter = c->cmdCompleter,
+        .fileCompleter = c->fileCompleter,
         .vars = c->vars,
         .src = in,
         .pos = pos,
@@ -455,20 +435,20 @@ static void execCarapace(Strs words) {
 }
 
 static T2(Completions, Freer) carapaceComplete(void *self, Strs words) {
-    Str cwd = *(Str *)self;
+    struct CarapaceCompleter *comp = self;
 
     int fds[2] = {};
     if (pipe2(fds, O_CLOEXEC)) {
-        return NoCompletions;
+        return chainComplete(comp->fallback, words);
     }
     defer { close(fds[0]); }
 
     pid_t pid = Fork();
     switch (pid) {
     case -1:
-        return (T2(Completions, Freer)){};
+        return chainComplete(comp->fallback, words);
     case 0: {
-        chdir(cwd.a);
+        chdir(comp->cwd.a);
         dup2(open("/dev/null", O_RDONLY | O_CLOEXEC), 0);
         dup2(fds[1], 1);
         dup2(open("/dev/null", O_WRONLY | O_CLOEXEC), 2);
@@ -522,7 +502,12 @@ static T2(Completions, Freer) carapaceComplete(void *self, Strs words) {
         }
         APPEND_ARENA(a, out, c);
     }
-    waitpid(pid, 0, 0); 
+    waitpid(pid, 0, 0);
+
+    if (out.len == 0) {
+        FreeArena(a);
+        return chainComplete(comp->fallback, words);
+    }
 
     return (T2(Completions, Freer)){ out, MkIface(ArenaFreer, a) };
 }
@@ -544,7 +529,7 @@ static T2(Completions, Freer) pathComplete(void *self, Strs words) {
     }
     Str prefix = IDX(words, 0);
     Strs commands = StrsWithPrefix(tc->pathCache->names, prefix);
-    
+
     Arena *a = NewArena();
     Completions out = ARENA_MAKE_SLICE(a, Completions, commands.len, commands.len);
     for (i32 i = 0; i < commands.len; i++) {
@@ -692,4 +677,67 @@ static T2(Completions, Freer) scopeComplete(void *self, Strs words) {
 
 IMPLEMENT_CUSTOM(CmdCompleter, ScopeCompleter, struct ScopeCompleter)
     .Complete = scopeComplete,
+END_IMPLEMENT
+
+/*
+ * FileCompleter
+ */
+
+typedef struct {
+    Arena *a;
+    ZStr cwd;
+    Completions result;
+} fileCompState;
+
+static bool appendFileComp(void *self, int dirfd, ZStr name, ZStr fullpath) {
+    fileCompState *state = self;
+    Bytes copy = ARENA_MAKE_SLICE(state->a, Bytes, 0, fullpath.len+1);
+    BytesWrite(&copy, StrToBytes(fullpath));
+
+    if (dirfd > 0 && name.len > 0) {
+        struct stat statbuf;
+        if (!fstatat(dirfd, name.a, &statbuf, AT_SYMLINK_NOFOLLOW)) {
+            if (S_ISDIR(statbuf.st_mode)) {
+                APPEND_LOCAL(copy, '/');
+            }
+        }
+    }
+
+    Completion c = {
+        .text = BytesToStr(copy),
+        .display = BytesToStr(copy),
+    };
+    isize pos = StrLastIndexByte(fullpath, '/');
+    if (pos != -1 && pos != copy.len - 1) {
+        c.display = SHIFT(c.display, pos + 1);
+    }
+    APPEND_ARENA(state->a, state->result, c);
+    return false;
+}
+
+static T2(Completions, Freer) fileComplete(void *self, Strs words) {
+    struct FileCompleter *comp = self;
+
+    Bytes path = ZBytes(NULL, 0);
+    if (words.len > 0) {
+        BytesWrite(&path, StrToBytes(LAST(words)));
+    }
+    XStrBytesAddEscape(&path, '*');
+    Value pattern = MkXStrFromBytes(path);
+    defer { VRelease(pattern); }
+
+    fileCompState state = {
+        .a = NewArena(),
+        .cwd = VDirRef(comp->cwd),
+    };
+    FREE(VDirGlobEx(comp->cwd, pattern, appendFileComp, &state));
+    if (state.result.len == 0) {
+        FreeArena(state.a);
+        return chainComplete(comp->fallback, words);
+    }
+    return (T2(Completions, Freer)){ state.result, MkIface(ArenaFreer, state.a) };
+}
+
+IMPLEMENT_CUSTOM(CmdCompleter, FileCompleter, struct FileCompleter)
+    .Complete = fileComplete,
 END_IMPLEMENT

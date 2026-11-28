@@ -140,17 +140,25 @@ static Error repl(void *self, VM *vm) {
     for (;;) {
         ZStr cwd = VDirRef(runtime->vm.cwd.v);
 
+        struct FileCompleter fileComp = {
+            .cwd = MBorrow(&runtime->vm.cwd),
+        };
+        struct CarapaceCompleter carapaceComp = {
+            .cwd = cwd,
+            .fallback = MkIface(FileCompleter, &fileComp),
+        };
         struct PathCompleter pathComp = {
             .pathCache = &pathCache,
-            .fallback = MkIface(CarapaceCompleter, &cwd)
+            .fallback = MkIface(CarapaceCompleter, &carapaceComp),
         };
         struct ScopeCompleter scopeComp = {
             .scope = &runtime->scope.router,
             .fallback = MkIface(PathCompleter, &pathComp),
         };
         struct TreeCompleter treeComp = {
-            MkIface(ScopeCompleter, &scopeComp),
-            &runtime->scope.vars,
+            .cmdCompleter = MkIface(ScopeCompleter, &scopeComp),
+            .fileCompleter = MkIface(FileCompleter, &fileComp),
+            .vars = &runtime->scope.vars,
         };
         bestlineCompleter = MkIface(TreeCompleter, &treeComp);
 

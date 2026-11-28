@@ -137,7 +137,7 @@ T2(int, Error) OpenAt(Value cwd, Value name, int flags, mode_t mode) {
 
 typedef struct {
     Bytes path;
-    bool (*found)(void *self, ZStr path);
+    bool (*found)(void *self, int dirfd, ZStr name, ZStr fullpath);
     void *selfArg;
 } GlobState;
 
@@ -229,8 +229,10 @@ static Error glob(GlobState *state, int dirfd, Str xpattern) {
     }
 
     if (target.len == 0 && xpattern.len == 0) {
-        close(dirfd);
-        return state->found(state->selfArg, BytesToStr(state->path))
+        defer { close(dirfd); }
+        Str dot = S(".\0");
+        dot.len--;
+        return state->found(state->selfArg, dirfd, dot, BytesToStr(state->path))
             ? ErrInterrupted : NoError;
     }
 
@@ -255,7 +257,7 @@ static Error glob(GlobState *state, int dirfd, Str xpattern) {
             }
             BytesWrite(&state->path, B("/\0"));
             state->path.len--;
-            return glob(state, nextdirfd, xpattern); 
+            return glob(state, nextdirfd, xpattern);
         } else {
             struct stat statbuf;
             if (fstatat(dirfd, name.a, &statbuf, AT_SYMLINK_NOFOLLOW)) {
@@ -268,7 +270,7 @@ static Error glob(GlobState *state, int dirfd, Str xpattern) {
                     );
                 }
             }
-            if (state->found(state->selfArg, BytesToStr(state->path))) {
+            if (state->found(state->selfArg, dirfd, name, BytesToStr(state->path))) {
                 return ErrInterrupted;
             }
             return NoError;
@@ -314,7 +316,7 @@ static Error glob(GlobState *state, int dirfd, Str xpattern) {
         Str name = InplaceStr(item->d_name);
         if (StrEqual(name, S(".")) || StrEqual(name, S(".."))) {
             continue;
-        } 
+        }
         if (StrHasPrefix(name, S(".")) && !StrHasPrefix(target, S("."))) {
             continue;
         }
@@ -334,7 +336,7 @@ static Error glob(GlobState *state, int dirfd, Str xpattern) {
         return NoError;
     }
     QSORT(list, compare, NULL);
-    
+
     isize base = state->path.len;
     for (i32 i = 0; i < list.len; i++) {
         state->path.len = base;
@@ -342,7 +344,7 @@ static Error glob(GlobState *state, int dirfd, Str xpattern) {
         if (!mustBeDir) {
             BytesWrite(&state->path, B("\0"));
             state->path.len--;
-            if (state->found(state->selfArg, BytesToStr(state->path))) {
+            if (state->found(state->selfArg, dirfd, list.a[i], BytesToStr(state->path))) {
                 return ErrInterrupted;
             }
             continue;
@@ -368,12 +370,13 @@ static Error glob(GlobState *state, int dirfd, Str xpattern) {
     }
     state->path.len = base;
 
-    return NoError; 
+    return NoError;
 }
 
-Error VDirGlob(
+Error VDirGlobEx(
     Value cwd, Value pattern,
-    bool found(void *self, ZStr path), void *selfArg
+    bool found(void *self, int dirfd, ZStr name, ZStr fullpath),
+    void *selfArg
 ) {
     assert(VIsStr(pattern) || VType(pattern) == VXStr);
     Str xpattern = VStrRef(&pattern);
@@ -424,7 +427,7 @@ Error VDirGlob(
         BytesWrite(&state.path, StrToBytes(xpattern));
         BytesWrite(&state.path, B("\0"));
         state.path.len--;
-        found(selfArg, BytesToStr(state.path));
+        found(selfArg, -1, EmptyStr, BytesToStr(state.path));
         return NoError;
     }
 
@@ -433,6 +436,24 @@ Error VDirGlob(
         return Errorf("glob", "can't open %q: %w", pathToOpen, LastErrNo());
     }
     return ErrSkip(glob(&state, dirfd, xpattern), ErrInterrupted);
+}
+
+typedef struct {
+    bool (*found)(void *self, ZStr path);
+    void *selfArg;
+} globAdapterState;
+
+static bool globAdapter(void *self, int dirfd, ZStr name, ZStr fullpath) {
+    globAdapterState *state = self;
+    return state->found(state->selfArg, fullpath);
+}
+
+Error VDirGlob(
+    Value cwd, Value pattern,
+    bool found(void *self, ZStr fullpath), void *selfArg
+) {
+    globAdapterState state = { found, selfArg };
+    return VDirGlobEx(cwd, pattern, globAdapter, &state);
 }
 
 typedef struct {
