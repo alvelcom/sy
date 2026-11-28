@@ -525,10 +525,15 @@ static T2(Completions, Freer) pathComplete(void *self, Strs words) {
         return NoCompletions;
     }
     if (words.len > 1) {
-        return ICALL(tc->fallback, Complete, words);
+        return chainComplete(tc->fallback, words);
     }
+
     Str prefix = IDX(words, 0);
     Strs commands = StrsWithPrefix(tc->pathCache->names, prefix);
+
+    if (commands.len == 0) {
+        return chainComplete(tc->fallback, words);
+    }
 
     Arena *a = NewArena();
     Completions out = ARENA_MAKE_SLICE(a, Completions, commands.len, commands.len);
@@ -686,11 +691,13 @@ END_IMPLEMENT
 typedef struct {
     Arena *a;
     ZStr cwd;
+    bool exec;
     Completions result;
 } fileCompState;
 
 static bool appendFileComp(void *self, int dirfd, ZStr name, ZStr fullpath) {
     fileCompState *state = self;
+
     Bytes copy = ARENA_MAKE_SLICE(state->a, Bytes, 0, fullpath.len+1);
     BytesWrite(&copy, StrToBytes(fullpath));
 
@@ -699,6 +706,8 @@ static bool appendFileComp(void *self, int dirfd, ZStr name, ZStr fullpath) {
         if (!fstatat(dirfd, name.a, &statbuf, AT_SYMLINK_NOFOLLOW)) {
             if (S_ISDIR(statbuf.st_mode)) {
                 APPEND_LOCAL(copy, '/');
+            } else if (state->exec && faccessat(dirfd, name.a, X_OK, 0)) {
+                return false;
             }
         }
     }
@@ -729,6 +738,7 @@ static T2(Completions, Freer) fileComplete(void *self, Strs words) {
     fileCompState state = {
         .a = NewArena(),
         .cwd = VDirRef(comp->cwd),
+        .exec = words.len <= 1,
     };
     FREE(VDirGlobEx(comp->cwd, pattern, appendFileComp, &state));
     if (state.result.len == 0) {
