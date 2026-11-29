@@ -173,7 +173,12 @@ static Error repl(void *self, VM *vm) {
             err = NoError;
             BytesWrite(&prompt, B(">> \0"));
         }
-        char *c = bestlineWithHistory(prompt.a, "sy");
+
+        bestlineStatus blStatus = 0;
+        char *c = bestlineWithHistory(prompt.a, "sy", &blStatus);
+        if (blStatus == BL_INT) {
+            continue;
+        }
         if (!c) {
             break;
         }

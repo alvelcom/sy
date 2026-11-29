@@ -2861,60 +2861,64 @@ int bestlineHistoryLoad(const char *filename) {
 }
 
 /**
- * Like bestlineRaw, but with the additional parameter init used as the buffer
- * initial value.
- */
-char *bestlineRawInit(const char *prompt, const char *init, int infd, int outfd) {
-    char *buf;
-    ssize_t rc;
-    static char once;
-    struct sigaction sa[3];
-    if (!once)
-        atexit(bestlineAtExit), once = 1;
-    if (enableRawMode(infd) == -1)
-        return 0;
-    buf = 0;
-    gotint = 0;
-    sigemptyset(&sa->sa_mask);
-    sa->sa_flags = 0;
-    sa->sa_handler = bestlineOnInt;
-    sigaction(SIGINT, sa, sa + 1);
-    sigaction(SIGQUIT, sa, sa + 2);
-    // bestlineWriteStr(outfd, "\e]133;D\a");
-    bestlineWriteStr(outfd, "\033[?2004h"); // enable bracketed paste mode
-    rc = bestlineEdit(infd, outfd, prompt, init, &buf);
-    bestlineWriteStr(outfd, "\033[?2004l"); // disable bracketed paste mode
-    // bestlineWriteStr(outfd, "\e]133;C\a");
-    bestlineDisableRawMode();
-    sigaction(SIGQUIT, sa + 2, 0);
-    sigaction(SIGINT, sa + 1, 0);
-    if (gotint) {
-        free(buf);
-        buf = 0;
-        raise(gotint);
-        errno = EINTR;
-        rc = -1;
-    }
-    bestlineWriteStr(outfd, "\r\n");
-    if (rc != -1) {
-        return buf;
-    } else {
-        free(buf);
-        return 0;
-    }
-}
-
-/**
  * Reads line interactively.
  *
  * This function can be used instead of bestline() in cases where we
  * know for certain we're dealing with a terminal, which means we can
  * avoid linking any stdio code.
- *
- * @return chomped allocated string of read line or null on eof/error
  */
-char *bestlineRaw(const char *prompt, int infd, int outfd) {
-    return bestlineRawInit(prompt, "", infd, outfd);
+static char *bestlineRawInit(
+    const char *prompt, const char *init, int infd, int outfd, bestlineStatus *status
+) {
+    static char once;
+    if (!once)
+        atexit(bestlineAtExit), once = 1;
+    if (enableRawMode(infd) == -1)
+        return 0;
+    gotint = 0;
+
+    struct sigaction sa[3];
+    sigemptyset(&sa->sa_mask);
+    sa->sa_flags = 0;
+    sa->sa_handler = bestlineOnInt;
+    sigaction(SIGINT, sa, sa + 1);
+    sigaction(SIGQUIT, sa, sa + 2);
+
+    // bestlineWriteStr(outfd, "\e]133;D\a");
+    bestlineWriteStr(outfd, "\033[?2004h"); // enable bracketed paste mode
+
+    char *buf = 0;
+    ssize_t rc = bestlineEdit(infd, outfd, prompt, init, &buf);
+
+    bestlineWriteStr(outfd, "\033[?2004l"); // disable bracketed paste mode
+    // bestlineWriteStr(outfd, "\e]133;C\a");
+
+    bestlineDisableRawMode();
+    sigaction(SIGQUIT, sa + 2, 0);
+    sigaction(SIGINT, sa + 1, 0);
+
+    if (gotint) {
+        gotint = 0;
+        if (status) {
+            *status = BL_INT;
+        }
+        bestlineWriteStr(outfd, "\r\n");
+        free(buf);
+        return NULL;
+    } else if (rc < 0) {
+        if (status) {
+            *status = BL_ERROR;
+        }
+        bestlineWriteStr(outfd, "\r\n");
+        free(buf);
+        return 0;
+    } else {
+        if (status) {
+            *status = BL_OK;
+        }
+        bestlineWriteStr(outfd, "\r\n");
+        return buf;
+    }
 }
 
 /**
@@ -2922,7 +2926,7 @@ char *bestlineRaw(const char *prompt, int infd, int outfd) {
  * initial value. The init parameter is only used if the terminal has basic
  * capabilites.
  */
-char *bestlineInit(const char *prompt, const char *init) {
+char *bestlineInit(const char *prompt, const char *init, bestlineStatus *ret) {
     if (prompt && *prompt && (strchr(prompt, '\t') || strchr(prompt + 1, '\r'))) {
         errno = EINVAL;
         return 0;
@@ -2941,26 +2945,8 @@ char *bestlineInit(const char *prompt, const char *init) {
         return GetLine(stdin, stdout);
     } else {
         fflush(stdout);
-        return bestlineRawInit(prompt, init, fileno(stdin), fileno(stdout));
+        return bestlineRawInit(prompt, init, fileno(stdin), fileno(stdout), ret);
     }
-}
-
-/**
- * Reads line intelligently.
- *
- * The high level function that is the main API of the bestline library.
- * This function checks if the terminal has basic capabilities, just checking
- * for a blacklist of inarticulate terminals, and later either calls the line
- * editing function or uses dummy fgets() so that you will be able to type
- * something even in the most desperate of the conditions.
- *
- * @param prompt is printed before asking for input if we have a term
- *     and this may be set to empty or null to disable and prompt may
- *     contain ansi escape sequences, color, utf8, etc.
- * @return chomped allocated string of read line or null on eof/error
- */
-char *bestline(const char *prompt) {
-    return bestlineInit(prompt, "");
 }
 
 /**
@@ -2983,7 +2969,7 @@ char *bestline(const char *prompt) {
  *     the history filename which as determined by the caller
  * @return chomped allocated string of read line or null on eof/error
  */
-char *bestlineWithHistory(const char *prompt, const char *prog) {
+char *bestlineWithHistory(const char *prompt, const char *prog, bestlineStatus *ret) {
     char *line;
     struct abuf path;
     const char *a, *b;
@@ -3011,7 +2997,7 @@ char *bestlineWithHistory(const char *prompt, const char *prog) {
     if (path.len) {
         bestlineHistoryLoad(path.b);
     }
-    line = bestline(prompt);
+    line = bestlineInit(prompt, "", ret);
     if (path.len && line && *line) {
         /* history here is inefficient but helpful when the user has multiple
          * repls open at the same time, so history propagates between them */

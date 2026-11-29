@@ -32,11 +32,13 @@ void bestlineSetHintsCallback(bestlineHintsCallback *);
 void bestlineSetFreeHintsCallback(bestlineFreeHintsCallback *);
 void bestlineSetXlatCallback(bestlineXlatCallback *);
 
-char *bestline(const char *);
-char *bestlineInit(const char *, const char *);
-char *bestlineRaw(const char *, int, int);
-char *bestlineRawInit(const char *, const char *, int, int);
-char *bestlineWithHistory(const char *, const char *);
+typedef enum {
+    BL_OK,
+    BL_ERROR, // ERROR or EOF
+    BL_INT,
+} bestlineStatus;
+
+char *bestlineWithHistory(const char *prompt, const char *prog, bestlineStatus *ret);
 int bestlineHistoryAdd(const char *);
 int bestlineHistoryLoad(const char *);
 int bestlineHistorySave(const char *);
