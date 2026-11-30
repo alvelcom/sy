@@ -44,8 +44,13 @@ fn dep $type $name {
     put $result
 }
 
+fn pop $old {
+    $cookie = $old
+}
+
 # private
 fn gather $type $name {
+
     $key := [$type, $name]
     if $key not in $graph {
         $graph[$key] = {
@@ -60,10 +65,7 @@ fn gather $type $name {
     if $graph[$key].stale {
         $tmp := $cookie
         $cookie = $key
-        fn pop {
-            $cookie = $tmp
-        }
-        defer pop
+        defer pop $tmp
 
         $result, $recipe... := run $build $type $name 
         $graph[$key] += {

@@ -518,9 +518,16 @@ extern const OpDefs CmdOps;
 // NodeWalk calls visiter for the given node n and later for all its children
 // in the BFS order. If visiter returns true, it stops the processing of this
 // subtree. NodeWalk returns how many nodes it has processed;
-i32 NodeWalk(Node n, bool visiter(Node n, void *arg), void *arg);
+i32 NodeWalk(
+    Node n,
+    bool visiter(void *arg, Node n), void *arg
+);
 
-i32 NodeWalkEx(Node n, bool visiter(Node n, void *arg, Nodes stack), void *arg);
+i32 NodeWalkEx(Node n, bool visiter(void *arg, Node n, Nodes stack), void *arg);
+i32 NodeWalkContinue(
+    Node n, Nodes stack,
+    bool visiter(void *arg, Node n, Nodes stack), void *arg
+);
 
 Nodes NodeFindByPos(Arena *a, Node n, SourcePos pos);
 

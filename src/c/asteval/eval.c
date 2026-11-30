@@ -674,7 +674,7 @@ static Error for2Iterate(void *self, CONSUME Value key, CONSUME Value value) {
     return err;
 }
 
-static bool unborrowVars(Node decl, void *arg) {
+static bool unborrowVars(void *arg, Node decl) {
     if (decl.type != NVar) {
         return true;
     }

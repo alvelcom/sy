@@ -501,7 +501,7 @@ IMPLEMENT(Formatter, Node)
     .Format = nodeFormat,
 END_IMPLEMENT
 
-bool rangePrinter(Node n, void *arg, Nodes stack) {
+bool rangePrinter(void *arg, Node n, Nodes stack) {
     Writer *w = arg;
     FPrintf(
         *w, "[%4d, %4d) %s %s\n",

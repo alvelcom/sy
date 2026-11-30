@@ -84,8 +84,8 @@ static SourceRange exprRange(NodeExprs exprs) {
     return mkRange(IDX(exprs, 0).base->range, LAST(exprs).base->range);
 }
 
-static void pass1(struct pass *ctx, NodeStmts stmts);
-static void pass2(struct pass *ctx, NodeStmts stmts);
+static void pass1(struct pass *ctx, NodeStmts stmts, Nodes stack);
+static void pass2(struct pass *ctx, NodeStmts stmts, Nodes stack);
 
 void ScopePass(
     Arena *a, VM *vm, Scope *s, SourceErrors *errs, NodeStmts stmts, NodeFile *file
@@ -107,11 +107,12 @@ void ScopePass(
         s->file = fs;
     }
 
-    pass1(&ctx, stmts);
+    Nodes stack = LOCAL(Nodes, 256);
+    pass1(&ctx, stmts, stack);
     if (errs->len) {
         return;
     }
-    pass2(&ctx, stmts);
+    pass2(&ctx, stmts, stack);
 }
 
 static void dumpFrame(Frame *f) {
@@ -380,8 +381,8 @@ static void funcRouterAdd(
 /*
  * Pass 1 node implementations
  */
-static bool pass1Usage(Node n, void *arg);
-static bool pass1Declaration(Node n, void *arg);
+static bool pass1Usage(void *arg, Node n, Nodes stack);
+static bool pass1Declaration(void *arg, Node n, Nodes stack);
 
 static bool strJoinable(NodeExpr expr) {
     if (expr.type != NStr) {
@@ -390,11 +391,11 @@ static bool strJoinable(NodeExpr expr) {
     return !(StrEqual(expr.str->str, S("*")) || StrEqual(expr.str->str, S("~")));
 }
 
-static void quotedStr(NodeQuotedStr *qs, struct pass *ctx) {
+static void quotedStr(struct pass *ctx, NodeQuotedStr *qs, Nodes stack) {
     i32 j = 0;
     for (i32 i = 0; i < qs->parts.len; i++) {
         NodeExpr cur = qs->parts.a[i];
-        NodeWalk(cur._node, pass1Usage, ctx);
+        NodeWalkContinue(cur._node, stack, pass1Usage, ctx);
 
         NodeExpr prev = j > 0 ? qs->parts.a[j - 1] : (NodeExpr){};
         if (strJoinable(cur) && strJoinable(prev)) {
@@ -406,11 +407,11 @@ static void quotedStr(NodeQuotedStr *qs, struct pass *ctx) {
     qs->parts.len = j;
 }
 
-static void word(NodeWord *w, struct pass *ctx) {
+static void word(struct pass *ctx, NodeWord *w, Nodes stack) {
     i32 j = 0;
     for (i32 i = 0; i < w->exprs.len; i++) {
         NodeExpr cur = w->exprs.a[i];
-        NodeWalk(cur._node, pass1Usage, ctx);
+        NodeWalkContinue(cur._node, stack, pass1Usage, ctx);
 
         NodeExpr prev = j > 0 ? w->exprs.a[j - 1] : (NodeExpr){};
         if (strJoinable(cur) && strJoinable(prev)) {
@@ -546,9 +547,9 @@ static bool isDuplicateOption(OptKVs list, Str name) {
 }
 
 static void option(
-    NodeOpt *opt, struct pass *ctx, OptKVs *shortOpts, OptKVs *longOpts
+    NodeOpt *opt, struct pass *ctx, OptKVs *shortOpts, OptKVs *longOpts, Nodes stack
 ) {
-    NodeWalk(opt->var._node, pass1Declaration, ctx);
+    NodeWalkContinue(opt->var._node, stack, pass1Declaration, ctx);
 
     ArgDst dst = argDst(ctx, opt->var);
     dst.summary = CommentSummary(opt->doc);
@@ -587,12 +588,13 @@ static void option(
 
 static void arguments(
     NodeArgGroup *in, struct pass *ctx,
-    ArgDsts *head, ArgDsts *optional, ArgDst **elipsis
+    ArgDsts *head, ArgDsts *optional, ArgDst **elipsis,
+    Nodes stack
 ) {
     bool elipsisAlreadyFound = false;
     for (i32 j = 0; j < in->args.len; j++) {
         NodeArg *arg = in->args.a[j];
-        NodeWalk(NodeArgToNode(arg), pass1Declaration, ctx);
+        NodeWalkContinue(NodeArgToNode(arg), stack, pass1Declaration, ctx);
 
         NodeExpr dst = arg->var;
         if (dst.type == NConvert) {
@@ -629,7 +631,7 @@ static void arguments(
     }
 }
 
-static void func(NodeFunc *f, struct pass *ctx) {
+static void func(struct pass *ctx, NodeFunc *f, Nodes stack) {
     Str fullName = StrJoin(ctx->arena, f->names, S(" "));
     ARENA_NEW(ctx->arena, FuncDef, def) {
         .fullName = fullName,
@@ -645,6 +647,18 @@ static void func(NodeFunc *f, struct pass *ctx) {
         .func = f,
     };
 
+    if (stack.len > 1) {
+        i32 top = stack.len - 2;
+        if (IDX(stack, top).type == NBlock) {
+            top--;
+        }
+
+        if (top > 0 && IDX(stack, top).type != NFunc && IDX(stack, top).type != NFile) {
+            errorf(ctx, f->header, "invalid place to define a function");
+        }
+    }
+
+
     f->base.semantic = MkSIface(FuncDefTI, def);
 
     def->scope.frame = &def->frame;
@@ -655,12 +669,12 @@ static void func(NodeFunc *f, struct pass *ctx) {
     struct pass funcCtx = *ctx;
     funcCtx.scope = &def->scope;
     for (i32 i = 0; i < def->func->opts.len; i++) {
-        NodeWalk(def->func->opts.a[i]->var._node, pass1Declaration, &funcCtx);
+        NodeWalkContinue(def->func->opts.a[i]->var._node, stack, pass1Declaration, &funcCtx);
     }
     for (i32 g = 0; g < def->func->groups.len; g++) {
         NodeArgGroup *group = def->func->groups.a[g];
         for (i32 a = 0; a < group->args.len; a++) {
-            NodeWalk(NodeArgToNode(group->args.a[a]), pass1Declaration, &funcCtx);
+            NodeWalkContinue(NodeArgToNode(group->args.a[a]), stack, pass1Declaration, &funcCtx);
         }
     }
 }
@@ -672,7 +686,7 @@ static Scope *pipeOriginScope(Scope *s) {
     return pipeOriginScope(s->parent);
 }
 
-static void pipe_(NodeBinCmd *p, struct pass *ctx) {
+static void pipe_(NodeBinCmd *p, struct pass *ctx, Nodes stack) {
     Scope *parent = pipeOriginScope(ctx->scope);
     ARENA_NEW(ctx->arena, PipeInstance, pipe) {
         .scope = {
@@ -694,8 +708,8 @@ static void pipe_(NodeBinCmd *p, struct pass *ctx) {
     struct pass pipeCtx = *ctx;
     pipeCtx.scope = &pipe->scope;
 
-    NodeWalk(p->left._node,  pass1Usage, &pipeCtx);
-    NodeWalk(p->right._node, pass1Usage, ctx);
+    NodeWalkContinue(p->left._node, stack,  pass1Usage, &pipeCtx);
+    NodeWalkContinue(p->right._node, stack, pass1Usage, ctx);
 }
 
 static bool varPredefined(NodeVar *var, struct pass *ctx) {
@@ -822,7 +836,7 @@ static void varDeclaration(NodeVar *var, struct pass *ctx) {
     var->base.semantic = MkSIface(VarDefTI, sv);
 }
 
-static void pass1NewScope(Node n, struct pass *ctx) {
+static void pass1NewScope(Node n, struct pass *ctx, Nodes stack) {
     ARENA_NEW(ctx->arena, Scope, s) {
         .type = ctx->scope->type,
         .name = APrintf(ctx->arena, "%s~%s", ctx->scope->name, NodeNames[n.type]),
@@ -844,30 +858,36 @@ static void pass1NewScope(Node n, struct pass *ctx) {
 
     case NBlock:
         for (i32 i = 0; i < n.block->stmts.len; i++) {
-            NodeWalk(n.block->stmts.a[i]._node, pass1Usage, &scopeCtx);
+            NodeWalkContinue(n.block->stmts.a[i]._node, stack, pass1Usage, &scopeCtx);
         }
         break;
 
     case NIf:
-        NodeWalk(n.if_->cond._node, pass1Usage, &scopeCtx);
-        NodeWalk(n.if_->then._node, pass1Usage, &scopeCtx);
-        NodeWalk(n.if_->otherwise._node, pass1Usage, &scopeCtx);
+        NodeWalkContinue(n.if_->cond._node, stack, pass1Usage, &scopeCtx);
+        NodeWalkContinue(n.if_->then._node, stack, pass1Usage, &scopeCtx);
+        NodeWalkContinue(n.if_->otherwise._node, stack, pass1Usage, &scopeCtx);
         break;
 
     case NFor:
-        NodeWalk(n.for_->vars[0]._node, pass1Declaration, &scopeCtx);
-        NodeWalk(n.for_->vars[1]._node, pass1Declaration, &scopeCtx);
-        NodeWalk(n.for_->iterator._node, pass1Usage, &scopeCtx);
-        NodeWalk(n.for_->chain._node, pass1Usage, &scopeCtx);
+        if (n.for_->iterator.type == NNull && n.for_->vars[1].type != NNull) {
+            errorf(ctx, n.for_->vars[1].base->range,
+                "for-over-stream loop can only have a single variable");
+        }
+        NodeWalkContinue(n.for_->vars[0]._node, stack, pass1Declaration, &scopeCtx);
+        NodeWalkContinue(n.for_->vars[1]._node, stack, pass1Declaration, &scopeCtx);
+        NodeWalkContinue(n.for_->iterator._node, stack, pass1Usage, &scopeCtx);
+        NodeWalkContinue(n.for_->chain._node, stack, pass1Usage, &scopeCtx);
         break;
     }
 }
 
 
-static void selector(NodeSel *sel, bool passDecls(Node, void *), struct pass *ctx) {
-    NodeWalk(sel->expr._node, passDecls, ctx);
+static void selector(
+    NodeSel *sel, bool passDecls(void *, Node, Nodes), struct pass *ctx, Nodes stack
+) {
+    NodeWalkContinue(sel->expr._node, stack, passDecls, ctx);
     for (i32 i = 0; i < sel->sels.len; i++) {
-        NodeWalk(sel->sels.a[i]._node, pass1Usage, ctx);
+        NodeWalkContinue(sel->sels.a[i]._node, stack, pass1Usage, ctx);
     }
     if (!sel->base.interp.tab) {
         ARENA_NEW(ctx->arena, SelCache, cache) {};
@@ -890,7 +910,7 @@ static void selector(NodeSel *sel, bool passDecls(Node, void *), struct pass *ct
     }
 }
 
-static bool pass1Usage(Node n, void *arg) {
+static bool pass1Usage(void *arg, Node n, Nodes stack) {
     struct pass *ctx = arg;
 
     switch (n.type) {
@@ -900,7 +920,7 @@ static bool pass1Usage(Node n, void *arg) {
     case NIf:
     case NBlock:
     case NFor:
-        pass1NewScope(n, ctx);
+        pass1NewScope(n, ctx, stack);
         return true;
 
     case NAssign: {
@@ -919,9 +939,9 @@ static bool pass1Usage(Node n, void *arg) {
                 if (expands) {
                     APPEND_ARENA(ctx->arena, expands->left, i);
                 }
-                NodeWalk(left.expand->expr._node, declOrUse, arg);
+                NodeWalkContinue(left.expand->expr._node, stack, declOrUse, arg);
             } else {
-                NodeWalk(left._node, declOrUse, arg);
+                NodeWalkContinue(left._node, stack, declOrUse, arg);
             }
         }
         if (n.assign->isDeclare && varsCount == ctx->scope->vars.len) {
@@ -935,16 +955,16 @@ static bool pass1Usage(Node n, void *arg) {
             if (expands) {
                 APPEND_ARENA(ctx->arena, expands->right, 0);
             }
-            NodeWalk(n.assign->rightCmd._node, pass1Usage, arg);
+            NodeWalkContinue(n.assign->rightCmd._node, stack, pass1Usage, arg);
         } else for (i32 i = 0; i < n.assign->right.len; i++) {
             NodeExpr right = n.assign->right.a[i];
             if (right.type == NExpand) {
                 if (expands) {
                     APPEND_ARENA(ctx->arena, expands->right, i);
                 }
-                NodeWalk(right.expand->expr._node, pass1Usage, arg);
+                NodeWalkContinue(right.expand->expr._node, stack, pass1Usage, arg);
             } else {
-                NodeWalk(right._node, pass1Usage, arg);
+                NodeWalkContinue(right._node, stack, pass1Usage, arg);
             }
         }
         return true;
@@ -959,15 +979,15 @@ static bool pass1Usage(Node n, void *arg) {
         return true;
 
     case NWord:
-        word(n.word, ctx);
+        word(ctx, n.word, stack);
         return true;
 
     case NQuotedStr:
-        quotedStr(n.quotedStr, arg);
+        quotedStr(ctx, n.quotedStr, stack);
         return true;
 
     case NFunc:
-        func(n.func, arg);
+        func(ctx, n.func, stack);
         return true;
 
     case NExec: {
@@ -1019,12 +1039,12 @@ static bool pass1Usage(Node n, void *arg) {
 
     case NBinCmd:
         if (n.binCmd->op == COPipe) {
-            pipe_(n.binCmd, arg);
+            pipe_(n.binCmd, arg, stack);
             return true;
         }
         return false;
     case NSel:
-        selector(n.sel, pass1Usage, ctx);
+        selector(n.sel, pass1Usage, ctx, stack);
         return true;
     case NVar:
         varUsage(n.var, ctx);
@@ -1032,7 +1052,7 @@ static bool pass1Usage(Node n, void *arg) {
     }
 }
 
-static bool pass1Declaration(Node n, void *arg) {
+static bool pass1Declaration(void *arg, Node n, Nodes stack) {
     struct pass *ctx = arg;
 
     switch (n.type) {
@@ -1040,7 +1060,7 @@ static bool pass1Declaration(Node n, void *arg) {
         return false;
 
     case NSel:
-        selector(n.sel, pass1Declaration, ctx);
+        selector(n.sel, pass1Declaration, ctx, stack);
         return true;
     
     case NVar:
@@ -1064,7 +1084,7 @@ void pass1VisitAllFuncs(struct pass *ctx, Scope *s, FuncRouter *r) {
     }
 }
 
-void pass1ScopeA(struct pass *ctx, Scope *s) {
+void pass1ScopeA(struct pass *ctx, Scope *s, Nodes stack) {
     i32 isGlobal = s->parent == NULL;
     for (i32 i = isGlobal*ctx->lastFunc; i < s->funcs.len; i++) {
         FuncDef *def = s->funcs.a[i];
@@ -1072,7 +1092,7 @@ void pass1ScopeA(struct pass *ctx, Scope *s) {
 
         struct pass funcCtx = *ctx;
         funcCtx.scope = &def->scope;
-        pass1(&funcCtx, def->func->body.block->stmts);
+        pass1(&funcCtx, def->func->body.block->stmts, stack);
     }
 
     for (i32 i = isGlobal*ctx->lastPipe; i < s->pipes.len; i++) {
@@ -1080,7 +1100,7 @@ void pass1ScopeA(struct pass *ctx, Scope *s) {
 
         struct pass pipeCtx = *ctx;
         pipeCtx.scope = &sp->scope;
-        pass1(&pipeCtx, (NodeStmts){});
+        pass1(&pipeCtx, (NodeStmts){}, stack);
     }
 
     for (i32 i = isGlobal*ctx->lastCall; i < s->calls.len; i++) {
@@ -1105,11 +1125,11 @@ void pass1ScopeA(struct pass *ctx, Scope *s) {
     }
 
     for (i32 i = isGlobal*ctx->lastChild; i < s->childs.len; i++) {
-        pass1ScopeA(ctx, s->childs.a[i]);
+        pass1ScopeA(ctx, s->childs.a[i], stack);
     }
 }
 
-void pass1ScopeB(struct pass *ctx, Scope *s) {
+void pass1ScopeB(struct pass *ctx, Scope *s, Nodes stack) {
     for (i32 i = 0; i < s->frame->vars.len; i++) {
         VarDef *sv = s->frame->vars.a[i];
         if (sv->index != -1) {
@@ -1153,7 +1173,7 @@ void pass1ScopeB(struct pass *ctx, Scope *s) {
 
         OptKVs shortOpts = {}, longOpts = {};
         for (i32 i = 0; i < f->opts.len; i++) {
-            option(f->opts.a[i], &funcCtx, &shortOpts, &longOpts);
+            option(f->opts.a[i], &funcCtx, &shortOpts, &longOpts, stack);
         }
 
         ARENA_NEW(ctx->arena, OptMapper, opt) {
@@ -1166,7 +1186,8 @@ void pass1ScopeB(struct pass *ctx, Scope *s) {
         };
         arguments(
             f->groups.a[0], &funcCtx,
-            &opt->chain.head, &opt->chain.optional, &opt->chain.elipsis
+            &opt->chain.head, &opt->chain.optional, &opt->chain.elipsis,
+            stack
         );
         ARENA_NEW(ctx->arena, FuncHelp, funcHelp) {
             .name = sf->fullName,
@@ -1214,18 +1235,18 @@ void pass1ScopeB(struct pass *ctx, Scope *s) {
         }
     }
     for (i32 i = 0; i < s->childs.len; i++) {
-        pass1ScopeB(ctx, s->childs.a[i]);
+        pass1ScopeB(ctx, s->childs.a[i], stack);
     }
 }
 
-void pass1(struct pass *ctx, NodeStmts stmts) {
+void pass1(struct pass *ctx, NodeStmts stmts, Nodes stack) {
     Scope *s = ctx->scope;
 
     for (i32 i = 0; i < stmts.len; i++) {
-        NodeWalk(stmts.a[i]._node, pass1Usage, ctx);
+        NodeWalkContinue(stmts.a[i]._node, stack, pass1Usage, ctx);
     }
 
-    pass1ScopeA(ctx, s);
+    pass1ScopeA(ctx, s, stack);
 
     // always allocate own heap variables in Local(0)
     for (i32 i = 0; i < s->frame->refs.len; i++) {
@@ -1250,7 +1271,7 @@ void pass1(struct pass *ctx, NodeStmts stmts) {
         assert(ctx->scope->frame->refs.len == 0);
     }
 
-    pass1ScopeB(ctx, s);
+    pass1ScopeB(ctx, s, stack);
 
     //dumpScope(ctx->scope);
 }
@@ -1261,9 +1282,8 @@ void pass1(struct pass *ctx, NodeStmts stmts) {
 
 #include "builtin/builtin.h"
 
-static void pass2(struct pass *ctx, NodeStmts stmts);
-static void pass2Call(struct pass *ctx, FuncCall *sc);
-static bool pass2Visiter(Node n, void *arg);
+static void pass2Call(struct pass *ctx, FuncCall *sc, Nodes stack);
+static bool pass2Visiter(void *arg, Node n, Nodes stack);
 static Error cmdRouterAdd(Arena *a, Scope *s, CmdRouter *router, FuncDef *sf);
 static PipeRunner *mkPipeRunner(struct pass *ctx, PipeInstance *sp);
 
@@ -1573,7 +1593,7 @@ static Interface callCmdRouter(struct pass *ctx, FuncCall *sc) {
     return MkSIface(CmdRunnerTI, cr);
 }
 
-static void pass2Call(struct pass *ctx, FuncCall *sc) {
+static void pass2Call(struct pass *ctx, FuncCall *sc, Nodes stack) {
     if (sc->router) {
         sc->exec->base.interp = callClosureRouter(ctx, sc, sc->router);
     } else {
@@ -1597,7 +1617,7 @@ static FmtCmd formatAccessor(struct pass *ctx, SourceRange range, Str name) {
     return MkIface(StoredFmtCmd, fmt.ref.ptr);
 }
 
-static bool pass2Visiter(Node n, void *arg) {
+static bool pass2Visiter(void *arg, Node n, Nodes stack) {
     struct pass *ctx = arg;
     switch (n.type) {
     default:
@@ -1606,7 +1626,7 @@ static bool pass2Visiter(Node n, void *arg) {
         return true;
     case NBinCmd:
         if (n.binCmd->op == COPipe) {
-            NodeWalk(n.binCmd->right._node, pass2Visiter, arg);
+            NodeWalkContinue(n.binCmd->right._node, stack, pass2Visiter, arg);
             // left has its own scope and passed separately
             return true;
         }
@@ -1666,12 +1686,12 @@ static void pass2Arguments(struct pass *ctx, SourceRange range, OptMapper *om) {
     }
 }
 
-static void pass2Scope(struct pass *ctx, Scope *s) {
+static void pass2Scope(struct pass *ctx, Scope *s, Nodes stack) {
     i32 isGlobal = s->parent == NULL;
     for (i32 i = isGlobal*ctx->lastCall; i < s->calls.len; i++) {
         FuncCall *sc = s->calls.a[i];
         
-        pass2Call(ctx, sc);
+        pass2Call(ctx, sc, stack);
     }
 
     for (i32 i = isGlobal*ctx->lastFunc; i < s->funcs.len; i++) {
@@ -1682,7 +1702,7 @@ static void pass2Scope(struct pass *ctx, Scope *s) {
         struct pass ctx2 = *ctx;
         ctx2.scope = &sf->scope;
         assert(sf->func->body.type == NBlock);
-        pass2(&ctx2, sf->func->body.block->stmts);
+        pass2(&ctx2, sf->func->body.block->stmts, stack);
     }
 
     if (isGlobal
@@ -1721,22 +1741,22 @@ static void pass2Scope(struct pass *ctx, Scope *s) {
         };
         NodeStmts stmts = LOCAL(NodeStmts, 1);
         APPEND_LOCAL(stmts, NodeCmdStmtToStmt(&cmdStmt));
-        pass2(&pipeCtx, stmts);
+        pass2(&pipeCtx, stmts, stack);
 
         sp->pipe->base.interp = MkSIface(PipeRunnerTI, mkPipeRunner(ctx, sp));
     }
 
     for (i32 i = isGlobal*ctx->lastChild; i < s->childs.len; i++) {
-        pass2Scope(ctx, s->childs.a[i]);
+        pass2Scope(ctx, s->childs.a[i], stack);
     }
 }
 
-static void pass2(struct pass *ctx, NodeStmts stmts) {
+static void pass2(struct pass *ctx, NodeStmts stmts, Nodes stack) {
     Scope *s = ctx->scope;
 
     for (i32 i = 0; i < stmts.len; i++) {
-        NodeWalk(stmts.a[i]._node, pass2Visiter, ctx);
+        NodeWalkContinue(stmts.a[i]._node, stack, pass2Visiter, ctx);
     }
-    pass2Scope(ctx, s);
+    pass2Scope(ctx, s, stack);
 }
 
