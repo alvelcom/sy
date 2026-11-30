@@ -2458,6 +2458,9 @@ NodeFile *SyParse(
     };
     preprocess(&p);
     NodeFile *out = file(&p);
+    if (!eof(&p)) {
+        errorf(&p, "unknown trailing symbols");
+    }
     *fe = p.errs;
     return out;
 }
@@ -2513,6 +2516,9 @@ NodeStmts SyREPLParse(
     }
 
     NodeStmts out = statements(&p);
+    if (!eof(&p)) {
+        errorf(&p, "unknown trailing symbols");
+    }
     *fe = p.errs;
     return out;
 }
