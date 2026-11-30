@@ -283,7 +283,7 @@ static Error toColumns(void *, VM *vm) {
 
     Value row = NextLine(vm->zone, vm->in);
     if (IS(row, Error)) {
-        return AS(row, Error);
+        return ErrSkip(AS(row, Error), ErrEOF);
     }
     defer { VRelease(row); }
     Value keys = MapKeys(vm->zone, VBorrow(row));
@@ -292,7 +292,7 @@ static Error toColumns(void *, VM *vm) {
 
     Value rows = NextLines(vm->zone, vm->in);
     if (IS(rows, Error)) {
-        return AS(rows, Error);
+        return ErrSkip(AS(rows, Error), ErrEOF);
     }
     defer { VRelease(rows); }
 
