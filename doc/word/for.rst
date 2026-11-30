@@ -15,7 +15,7 @@ iterate over items or stream of items
 
 .. code::
 
-    <for>  = for [<decl>[, <decl>]] [in <expr>] <body>
+    <for>  = for <decl>[, <decl>] [in <expr>] <body>
     <body> = { <statements> }
            | if <expr> <body> 
            | '->' <command>
@@ -54,26 +54,17 @@ contain a key or an index, and the second will be an item itself.
                 print "Got an $item"
             }
 
-     * - stream dictionary values (keys are ignored)
-       - .. code::
-
-            for $value in $map {
-                put $value
-            }
-
-     * - stream dictionary keys (values are ignored)
+     * - stream dictionary keys (values are discarded)
        - .. code::
 
             for $key, _ in $map {
-                put $value
+                put $key
             }
 
      * - make first 10 powers of 2
        - .. code::
 
-            for $i in (range 10) {
-                put (2 ** $i)
-            }
+            for $i in (range 10) -> 2 ** $i
 
      * - print file sizes in the current directory
        - .. code::
@@ -120,7 +111,7 @@ to specify ``if`` multiple times. There's no ``else`` part.
      * - output files, whose file name is longer 20 symbols
        - .. code::
 
-            ls | for $file if (len $file) > 20 {
+            ls | for $file if (len $file:runes) > 20 {
                 cat $file
             }
 
@@ -128,7 +119,7 @@ Pass Through
 ------------
 
 Instead of using ``{ put $item }`` as a body, it's possible to use ``pass`` or
-to to not provide body at all.
+to not provide body at all.
 
 .. container:: explain-table
    :class: examples-table
@@ -140,22 +131,22 @@ to to not provide body at all.
        - ``for $i in (range 10) if $i%2 == 0``
 
      * - output file names, that are longer than 20 symbols
-       - ``ls | for $f if (len $f) > 20``
+       - ``ls | for $f if (len $f:runes) > 20``
 
      * - save file names, that are longer than 20 symbols, in a file
        - .. code::
 
             ls
               | for $f
-                if (len $f) > 20
-                pass > long-files.txt
+                if (len $f:runes) > 20
+                pass
+              > long-files.txt
 
 Pattern Matching
 ----------------
 
 String and list :topic:`pattern matching` can be used inside ``for``'s
 declarations.
-
 
 .. container:: explain-table
    :class: examples-table
@@ -166,7 +157,7 @@ declarations.
      * - convert all jpg files to png
        - .. code::
 
-           find . -name *.jpg
+           glob *.jpg
               | for "$f.jpg" {
                   convert "$f.jpg" "$f.png"
               }
@@ -198,7 +189,7 @@ to ``xargs -l1``, but with variables specified explicitly.
        - .. code::
 
            find . -name *.jpg |
-               for "{$f}.jpg" -> convert "$f.jpg" "$f.png"
+               for "$f.jpg" -> convert "$f.jpg" "$f.png"
 
 
 See Also

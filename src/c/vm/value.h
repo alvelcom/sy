@@ -499,6 +499,8 @@ bool VTabHasLen(const ValueTypeTab *tab);
 bool VTabHasIndexTake(const ValueTypeTab *tab);
 bool VTabHasEqual(const ValueTypeTab *tab);
 bool VTabHasCompare(const ValueTypeTab *tab);
+bool VTabHasIterate(const ValueTypeTab *tab);
+bool VTabHasIterate2(const ValueTypeTab *tab);
 
 #define MkNull     ((Value){})
 #define MkBool(v)  ((Value){ ._bool  = {{ .tag = VTPlain, .type = VBool },  .b = (v) }})

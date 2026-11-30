@@ -131,6 +131,12 @@ bool VTabHasLen(const ValueTypeTab *tab) {
 bool VTabHasIndexTake(const ValueTypeTab *tab) {
     return tab && tab->Len != lenTrap && tab->IndexTake != indexTakeTrap;
 }
+bool VTabHasIterate(const ValueTypeTab *tab) {
+    return tab && tab->Iterate != iterateTrap;
+}
+bool VTabHasIterate2(const ValueTypeTab *tab) {
+    return tab && tab->Iterate2 != iterate2Trap;
+}
 
 IMPLEMENT_PROTO(Freer, VHashMapFreer,    Stored);
 IMPLEMENT_PROTO(Freer, VOrderedMapFreer, Stored);

@@ -277,23 +277,23 @@ Grammar
 
 .. code::
 
-    <commandMode>
-        = <command> # first symbols must comply with the rules above
-        | run   <command>
-        | defer <command>
-        | wrap  <command>
-
     <command>
+        = <commandMode> # first symbols must comply with the rules above
+        | run   <commandMode>
+        | defer <commandMode>
+        | wrap  <commandMode>
+
+    <commandMode>
         = <commandName> <args>*
-        | ignore! <command>
-        | merge!  <command>
-        | mute!   <command>
-        | noerr!  <command>
-        | noout!  <command>
-        | time!   <command>
-        | try!    <command>
-        | ok?     <command>
-        | fails?  <command>
+        | ignore! <commandMode>
+        | merge!  <commandMode>
+        | mute!   <commandMode>
+        | noerr!  <commandMode>
+        | noout!  <commandMode>
+        | time!   <commandMode>
+        | try!    <commandMode>
+        | ok?     <commandMode>
+        | fails?  <commandMode>
 
 See Also
 --------

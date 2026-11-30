@@ -20,8 +20,9 @@ declare a function
                 | <decl>'?'
                 | <decl>'...'
     <opt>       = <opt names> <decl>
+                | <opt names> <decl>...
     <opt names> = <opt name> ['|' <opt names>]
-    <opt name>  = '--' <name>+
+    <opt name>  = '--' <name>
                 | '-' <letterOrDigit>
     <name>      = <letterOrDigit> <name rest>*
     <name rest> = <letterOrDigit> | '-'
@@ -50,7 +51,7 @@ optional using :sym:`?`. Optional positional arguments must come after
 non-optional. The last positional argument can be specified as variadic using
 :sym:`...`.
 
-Arguments are passed following syshell's :topic:`value semantics`, which means 
+Arguments are passed following syshell's :topic:`value semantics`, which means
 that parameters can be changed inside function, but outside of the function
 there will be no visible changes.
 
@@ -60,7 +61,7 @@ there will be no visible changes.
   .. list-table::
      :widths: 40 60
 
-     
+
      * - add two numbers together
        - .. code::
 
@@ -72,7 +73,7 @@ there will be no visible changes.
 
      * - optional and variadic arguments
        - .. code::
-            
+
             fn list $type? $names... {
                 if $type == null {
                     # list all resources
@@ -118,7 +119,7 @@ there will be no visible changes.
             fn process $map {
                 $map.x = 5
             }
-    
+
             $m := { x: 0 }
             process $m
             put $m.x # still 0
@@ -213,12 +214,12 @@ specified during the call.
                 $skip ??= 0
                 branch list $branch
                     | for $commit {
-                        if $since != null &&
+                        if $since != null and
                            $commit.date < $since {
                            continue
                         }
-                        if $before != null &&
-                           $commit.date < $before {
+                        if $before != null and
+                           $commit.date > $before {
                            continue
                         }
                         if $skip > 0 {
@@ -237,7 +238,7 @@ specified during the call.
             }
 
 
-     * - ``bool`` options are handled like flags: they don't expect immidiate 
+     * - ``bool`` options are handled like flags: they don't expect immediate
          argument during the call
        - .. code::
 
@@ -249,6 +250,16 @@ specified during the call.
                 }
                 # ...
             }
+
+     * - options can also be variadic
+       - .. code::
+
+            fn multi -e $pattern... {
+                put $pattern
+            }
+            multi           # => null
+            multi -e 1      # => [1]
+            multi -e 1 -e 2 # => [1, 2]
 
 
 Input Stream

@@ -556,6 +556,7 @@ static Error match(VM *vm, NodeExpr expr, CONSUME Value v) {
 struct forIterator {
     VM *vm;
     NodeFor *f;
+    i64  iteration;
     bool emptyChain;
 };
 
@@ -604,14 +605,26 @@ static Error forChain(VM *vm, NodeCmd chain, CONSUME Value current) {
 static Error for1Iterate(void *self, CONSUME Value v) {
     struct forIterator *it = self;
 
+    i64 iteration = it->iteration++;
+    i8 var = 0;
+    if (it->f->vars[1].type != NNull) {
+        var = 1;
+        Error err = match(it->vm, it->f->vars[0], MkInt(iteration));
+        if (err.tab) {
+            VRelease(v);
+            return err;
+        }
+    }
+
     Error err = {};
     if (it->emptyChain) {
-        err = matchBorrow(it->vm, it->f->vars[0], VBorrow(v));
+        err = matchBorrow(it->vm, it->f->vars[var], VBorrow(v));
     } else {
-        err = match(it->vm, it->f->vars[0], v);
+        err = match(it->vm, it->f->vars[var], v);
         v = MkNull;
     }
     if (err.tab) {
+        VRelease(v);
         return err;
     }
 
@@ -632,17 +645,21 @@ static Error for2Iterate(void *self, CONSUME Value key, CONSUME Value value) {
 
     Error err = match(it->vm, it->f->vars[0], key);
     if (err.tab) {
+        VRelease(value);
         return err;
     }
 
-    if (it->emptyChain) {
-        err = matchBorrow(it->vm, it->f->vars[1], VBorrow(value));
-    } else {
-        err = match(it->vm, it->f->vars[1], value);
-        value = MkNull;
-    }
-    if (err.tab) {
-        return err;
+    if (it->f->vars[1].type != NNull) {
+        if (it->emptyChain) {
+            err = matchBorrow(it->vm, it->f->vars[1], VBorrow(value));
+        } else {
+            err = match(it->vm, it->f->vars[1], value);
+            value = MkNull;
+        }
+        if (err.tab) {
+            VRelease(value);
+            return err;
+        }
     }
 
     err = forChain(it->vm, it->f->chain, value);
@@ -678,20 +695,36 @@ static bool unborrowVars(Node decl, void *arg) {
 }
 
 static Error for1IterateBatch(struct forIterator *it, CONSUME Value batch) {
-    NodeExpr decl = it->f->vars[0];
+    NodeExpr declIndex, declValue;
+    if (it->f->vars[1].type == NNull) {
+        declIndex = (NodeExpr){};
+        declValue = it->f->vars[0];
+    } else {
+        declIndex = it->f->vars[0];
+        declValue = it->f->vars[1];
+    }
+
     defer {
-        NodeWalk(decl._node, unborrowVars, it->vm);
+        NodeWalk(declValue._node, unborrowVars, it->vm);
         VRelease(batch);
     }
 
     isize len = VLen(batch);
     for (isize i = 0; i < len; i++) {
-        Value cur = VIndexTake(batch, i);
+        i64 iteration = it->iteration++;
         Error err = {};
+        if (declIndex.type != NNull) {
+            err = match(it->vm, declIndex, MkInt(iteration));
+            if (err.tab) {
+                return err;
+            }
+        }
+
+        Value cur = VIndexTake(batch, i);
         if (it->emptyChain) {
-            err = matchBorrow(it->vm, decl, VBorrow(cur));
+            err = matchBorrow(it->vm, declValue, VBorrow(cur));
         } else {
-            err = matchBorrow(it->vm, decl, cur);
+            err = matchBorrow(it->vm, declValue, cur);
             cur = MkNull;
         }
         if (err.tab) {
@@ -722,7 +755,12 @@ static Error forOverSource(VM *vm, NodeFor *f, Source source) {
     PUSH(Source, vm->in) = MkIface(EmptySource, (Empty *)NULL);
     PUSH(ARC *, vm->inFreer) = NULL;
 
-    struct forIterator it = { vm, f, isEmptyChain(f->chain) };
+    struct forIterator it = {
+        .vm = vm,
+        .f = f,
+        .iteration = 0,
+        .emptyChain = isEmptyChain(f->chain),
+    };
     for (;;) {
         T2(Value, bool) ret;
         if (source.tab->NextBatch) {
@@ -770,17 +808,30 @@ static Error forOverExpr(VM *vm, NodeFor *f, NodeExpr expr) {
         return err;
     }
 
-    struct forIterator it = { vm, f, isEmptyChain(f->chain) };
-    if (f->vars[1].type == 0) {
+    struct forIterator it = {
+        .vm = vm,
+        .f = f,
+        .iteration = 0,
+        .emptyChain = isEmptyChain(f->chain),
+    };
+
+    ValueTypeTab *tab = VTypeTab(v);
+    if (f->vars[1].type == NNull && VTabHasIterate(tab)) {
         err = VIterate(v, MkFunc(ValueIterator, for1Iterate, &it));
-    } else {
+    } else if (f->vars[1].type != NNull && VTabHasIterate2(tab)) {
         err = VIterate2(v, MkFunc(KeyValueIterator, for2Iterate, &it));
+    } else if (VTabHasIterate(tab)) {
+        err = VIterate(v, MkFunc(ValueIterator, for1Iterate, &it));
+    } else if (VTabHasIterate2(tab)) {
+        err = VIterate2(v, MkFunc(KeyValueIterator, for2Iterate, &it));
+    } else {
+        defer { VRelease(v); }
+        return enrich(vm, expr.base->range, Errorf("for-in",
+            "can't iterate on type %s", tab->name
+        ));
     }
 
-    if (err.tab) {
-        return enrich(vm, f->base.range, err);
-    }
-    return NoError;
+    return enrich(vm, f->base.range, err);
 }
 
 static Error for_(VM *vm, NodeFor *f) {
