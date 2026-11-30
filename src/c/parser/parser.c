@@ -11,6 +11,7 @@
 #include "core/defer.h"
 #include "core/fmt.h"
 #include "core/strbuf.h"
+#include "core/unicode.h"
 
 #include "parser/parser.h"
 
@@ -2077,6 +2078,9 @@ static NodeArg *arg(parser *p) {
 
     if (expectSymbols(p, S("?"), 3, out->prefix)) {
         out->optional = true;
+        if (out->var.type == NExpand) {
+            errorf(p, "can't be both variadic and optional");
+        }
     }
     out->base = base(p, begin);
     out->doc = commentAfter(p, p->pos);
@@ -2111,6 +2115,11 @@ static NodeArgGroup *argGroup(parser *p) {
 static Str funcName(parser *p) {
     _TRACE(p);
 
+    rune r = StrNextRune(curText(p), NULL);
+    if (!RuneIsLetter(r)) {
+        errorf(p, "function name should start with a letter");
+    }
+
     i32 begin = p->pos;
     i32 last;
     do {
@@ -2118,11 +2127,13 @@ static Str funcName(parser *p) {
         next(p);
     } while (!curSpaced(p));
 
-    return SUBSLICE(
+    Str name = SUBSLICE(
         p->src,
         p->lexems.a[begin].begin,
         p->lexems.a[last].end
     );
+
+    return name;
 }
 
 static NodeFunc *func(parser *p) {
@@ -2139,6 +2150,10 @@ static NodeFunc *func(parser *p) {
         APPEND_ARENA(p->a, f->names, funcName(p));
     }
     f->header = base(p, begin).range;
+
+    if (f->names.len == 0) {
+        errorf(p, "function must have a name");
+    } 
 
     for (;;) {
         CONSUME_ALL(p, LComment, LNewline, LIndent);
