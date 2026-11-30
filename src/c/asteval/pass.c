@@ -615,6 +615,9 @@ static void arguments(
             if (arg->optional) {
                 APPEND_ARENA(ctx->arena, *optional, argument);
             } else {
+                if (optional->len > 0) {
+                    errorf(ctx, dst.base->range, "required argument must be optional");
+                }
                 APPEND_ARENA(ctx->arena, *head, argument);
             }
         } else {
