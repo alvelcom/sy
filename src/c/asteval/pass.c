@@ -536,6 +536,15 @@ static ArgDst argDst(struct pass *ctx, NodeExpr e) {
     return out;
 }
 
+static bool isDuplicateOption(OptKVs list, Str name) {
+    for (i32 i = 0; i < list.len; i++) {
+        if (StrEqual(list.a[i].name, name)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static void option(
     NodeOpt *opt, struct pass *ctx, OptKVs *shortOpts, OptKVs *longOpts
 ) {
@@ -549,8 +558,12 @@ static void option(
     for (i32 i = 0; i < opt->keys.len; i++) {
         Str key = IDX(opt->keys, i);
         if (StrHasPrefix(key, S("--"))) {
+            Str name = SHIFT(key, S("--").len);
+            if (isDuplicateOption(*longOpts, name)) {
+                errorf(ctx, opt->base.range, "duplicate option --%s", name);
+            }
             APPEND_ARENA(ctx->arena, *longOpts, (OptKV){
-                .name = SHIFT(key, S("--").len),
+                .name = name,
                 .dst = dst,
                 .isBool = isBool,
                 .append = append,
@@ -558,8 +571,12 @@ static void option(
         } else {
             assert(StrHasPrefix(key, S("-")));
 
+            Str name = SHIFT(key, S("-").len);
+            if (isDuplicateOption(*shortOpts, name)) {
+                errorf(ctx, opt->base.range, "duplicate option -%s", name);
+            }
             APPEND_ARENA(ctx->arena, *shortOpts, (OptKV){
-                .name = SHIFT(key, S("-").len),
+                .name = name,
                 .dst = dst,
                 .isBool = isBool,
                 .append = append,
