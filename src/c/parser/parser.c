@@ -307,8 +307,42 @@ static bool expectSymbols(parser *p, Str text, int n, Lexem *lexems) {
 static int indentWeakCompare(Str ref, Str cmp) {
     if (cmp.len <= ref.len) {
         return StrEqual(cmp, StrSlice(ref, 0, cmp.len)) ? 0 : -1;
+    } else {
+        return StrEqual(ref, StrSlice(cmp, 0, ref.len)) ? 1 : -1;
     }
-    return StrEqual(ref, StrSlice(cmp, 0, ref.len)) ? 1 : -1;
+}
+
+static void stayIndented(parser *p) {
+    _TRACE(p);
+
+    if (eof(p) || cur(p).type != LNewline) {
+        return;
+    }
+    CONSUME_ALL(p, LNewline, LIndent);
+    p->pos--;
+
+    switch (cur(p).type) {
+    default:
+        Panicf("not reachable");
+
+    case LNewline:
+        // we got a line without indent, stop here
+        break;
+
+    case LIndent:
+        int res = indentWeakCompare(p->currentStatementIndent, curText(p));
+        if (res == 1) {
+            // we jumped to code that is properly indented, stay there
+            p->pos++;
+        } else if (res == 0) {
+            // code is not indented, return to LNewline
+            p->pos--;
+        } else {
+            p->pos--;
+            errorf(p, "Bad indent: tabs and spaces in this line are used inconsistently versus the indent in a previous statement");
+        }
+        return;
+    }
 }
 
 static bool statementContinues(parser *p) {
@@ -358,6 +392,7 @@ static bool statementContinues(parser *p) {
         abort();
     }
 }
+
 
 static bool strAdjLines(Str a) {
     if (a.len > 0 && a.a[0] == '\r') {
@@ -1530,8 +1565,6 @@ static NodeCmd execution(parser *p) {
 static NodeCmd maybeBlockOrArrow(parser *p) {
     _TRACE(p);
 
-    i32 pos = p->pos;
-    CONSUME_ALL(p, LComment, LNewline, LIndent);
     i32 begin = p->pos;
 
     if (lexemText(p, S("{"))) {
@@ -1567,7 +1600,6 @@ static NodeCmd maybeBlockOrArrow(parser *p) {
         return NodeArrowToCmd(out);
     }
 
-    backtrack(p, pos);
     return (NodeCmd){};
 }
 
@@ -1589,6 +1621,8 @@ static NodeCmd block(parser *p) {
 //         | [pass]
 static NodeCmd forChain(parser *p) {
     _TRACE(p);
+
+    stayIndented(p);
 
     i32 begin = p->pos;
     Lexem if_ = expect(p, LWord, S("if"));
@@ -1641,6 +1675,7 @@ static NodeCmd for_(parser *p) {
         }
     }
 
+    stayIndented(p);
     Lexem in = expect(p, LWord, S("in"));
     if (in.type != LNull) {
         out->iterator = expression(p);
@@ -1712,6 +1747,7 @@ static NodeCmd unaryCommand(parser *p) {
         return out;
     }
 
+    stayIndented(p);
     Lexem redir = expectSymbol(p, S("<"));
     if (redir.type) {
         ARENA_NEW(p->a, NodeRedirect, r) {
@@ -1724,6 +1760,7 @@ static NodeCmd unaryCommand(parser *p) {
         out = NodeRedirectToCmd(r);
     }
 
+    stayIndented(p);
     redir = expectSymbol(p, S(">"));
     if (redir.type) {
         auto direction = NRTo;
@@ -1767,6 +1804,8 @@ static NodeCmd binaryCommand(parser *p, i32 maxPrecedence) {
         for (i32 i = oldPos; i < p->pos; i++) {
             opLexems[i - oldPos] = p->lexems.a[i];
         }
+
+        CONSUME_ALL(p, LNewline, LIndent);
 
         NodeCmd right = binaryCommand(p, precedence + 1);
         if (right.type == NNull && statementContinues(p)) {
@@ -2153,7 +2192,7 @@ static NodeFunc *func(parser *p) {
 
     if (f->names.len == 0) {
         errorf(p, "function must have a name");
-    } 
+    }
 
     for (;;) {
         CONSUME_ALL(p, LComment, LNewline, LIndent);
