@@ -459,6 +459,30 @@ static Error envAppend(void *self, Value CONSUME name, Value CONSUME value) {
     return NoError;
 }
 
+static Error createEnv(Arena *a, Value vmEnv, CStrs *result) {
+    assert(result->a == NULL);
+
+    if (!VIsMap(vmEnv)) {
+        return Errorf(
+            "system",
+            "$env is broken: it must be a map, not %s",
+            VTypeName(vmEnv)
+        );
+    }
+    struct envAppend envAppender = {
+        .arena = a,
+        .environ = ARENA_MAKE_SLICE(a, CStrs, 0, VLen(vmEnv) + 1),
+    };
+    TRY(VIterate2(
+        VBorrow(vmEnv),
+        MkFunc(KeyValueIterator, envAppend, &envAppender)
+    ));
+    APPEND_LOCAL(envAppender.environ, NULL);
+    *result = envAppender.environ;
+
+    return NoError;
+}
+
 static void child(
     int stdin, int stdout, int stderr,
     const char *dir,
@@ -521,6 +545,46 @@ reportError:
     _exit(1);
 }
 
+static Error createArgv(VM *vm, CStrs *result) {
+    CStrs argv = *result;
+    Error err = {};
+    for (;;) {
+        Value v = VMArgsPop(vm, 0);
+        if (VType(v) == VEnd) {
+            break;
+        }
+        defer { VRelease(v); }
+
+        if (VType(v) == VXStr) {
+            i32 before = argv.len;
+            TRY(glob(vm, v, &argv));
+            if (before == argv.len) {
+                err = Errorf(
+                    "glob", "no matches found: %v",
+                    MkIface(ValueStrRawFormatter, &v)
+                );
+            }
+        } else {
+            Bytes buf = {};
+            err = VStrRawWrite(v, MkIface(BytesWriter, &buf));
+            APPEND(buf, '\0');
+            APPEND(argv, buf.a);
+        }
+        if (err.tab) {
+            break;
+        }
+    }
+
+    APPEND(argv, NULL);
+    argv.len--;
+    *result = argv;
+
+    if (err.tab == NULL && argv.len == 0) {
+        return Errorf("system", "no arguments provided -- nothing to execute");
+    }
+    return err;
+}
+
 static Error systemRun(void *self, VM *vm) {
     defer { VMArgsRestore(vm); }
     if (IsThreadCanceled()) {
@@ -534,47 +598,12 @@ static Error systemRun(void *self, VM *vm) {
         }
         free(argv.a);
     }
+    TRY(createArgv(vm, &argv));
 
-    for (;;) {
-        Value v = VMArgsPop(vm, 0);
-        if (VType(v) == VEnd) {
-            break;
-        }
-        defer { VRelease(v); }
-
-        if (VType(v) == VXStr) {
-            TRY(glob(vm, v, &argv));
-        } else {
-            Bytes buf = {};
-            TRY(VStrRawWrite(v, MkIface(BytesWriter, &buf)));
-            APPEND(buf, '\0');
-            APPEND(argv, buf.a);
-        }
-    }
-    if (argv.len == 0) {
-        return Errorf("system", "no arguments provided -- nothing to execute");
-    }
-    APPEND(argv, NULL);
-    argv.len--;
-
-    if (!VIsMap(vm->env.v)) {
-        return Errorf(
-            "system",
-            "$env is broken: it must be a map, not %s",
-            VTypeName(vm->env.v)
-        );
-    }
     Arena a = {};
     defer { FreeArena(&a); }
-    struct envAppend envAppender = {
-        .arena = &a,
-        .environ = ARENA_MAKE_SLICE(&a, CStrs, 0, VLen(vm->env.v) + 1),
-    };
-    TRY(VIterate2(
-        MBorrow(&vm->env),
-        MkFunc(KeyValueIterator, envAppend, &envAppender)
-    ));
-    APPEND_LOCAL(envAppender.environ, NULL);
+    CStrs envs = {};
+    TRY(createEnv(&a, vm->env.v, &envs));
 
     Jobs beforeWait = LOCAL(Jobs, 10);
     Jobs afterWait  = LOCAL(Jobs, 10);
@@ -604,7 +633,7 @@ static Error systemRun(void *self, VM *vm) {
     case 0:
         child(
             in._1, out._1, err_._1, VDirRef(vm->cwd.v).a,
-            argv.a, envAppender.environ.a, statusPipe[1]
+            argv.a, envs.a, statusPipe[1]
         ); 
         PANICF("not reachable");
     case -1:
