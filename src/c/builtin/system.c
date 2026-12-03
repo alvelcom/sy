@@ -16,6 +16,8 @@
 #include "core/reflection.h"
 #include "core/system.h"
 
+#include "richtext/doc.h"
+
 #include "vm/command.h"
 #include "vm/type_dir_proto.h"
 #include "vm/type_error.h"
@@ -68,7 +70,7 @@ static Error writeValue(Value CONSUME v, Bytes space, DirectWriter w) {
     Writer bw = MkIface(BufferedWriter, &b);
 
     defer { VRelease(v); }
-    
+
     TRY(VTermWrite(v, bw));
     TRY(FPutLit("\n", bw));
     return ICALL(bw, Flush);
@@ -195,7 +197,7 @@ static void *pumpFromFD(void *voidArg) {
     ThisThread = &arg->tc;
     defer { ThreadControlDone(ThisThread); }
     defer { Close(arg->src); }
-    
+
     Bytes buf = LOCAL(Bytes, 32);
     SHOULD_PASS(FPrintf(
         MkIface(FixedBytesWriter, &buf),
@@ -209,7 +211,7 @@ static void *pumpFromFD(void *voidArg) {
         .r = MkFDForceReader(arg->src),
         .originalBuf = (Bytes){ space, 0, sizeof(space) },
     };
-    
+
     arg->err = IOCopy(MkIface(BufferedReader, &r), arg->dst);
     return NULL;
 }
@@ -372,7 +374,7 @@ static T2(int, Error) getSinkFD(
         };
         group->f[0] = MkFDCloser(fds[0]);
         group->f[1] = MkIface(MallocFreer, (void *)space);
-        
+
         Error err = SinkPutReader(
             s,
             MkIface(BufferedReader, &group->r),
@@ -454,7 +456,7 @@ static Error envAppend(void *self, Value CONSUME name, Value CONSUME value) {
     TRY(FPutLit("=", w));
     TRY(VStrRawWrite(value, w));
     TRY(FPutLit("\0", w));
-     
+
     APPEND_LOCAL(ea->environ, line.buf.a);
     return NoError;
 }
@@ -501,7 +503,7 @@ static void child(
     dup2(stderr, 2);
     if (errno) {
         code = errno;
-        BytesWrite(&response, B("can't duplicate file descriptors")); 
+        BytesWrite(&response, B("can't duplicate file descriptors"));
         goto reportError;
     }
 
@@ -512,10 +514,10 @@ static void child(
     fcntl(2, F_SETFL, fcntl(2, F_GETFL, 0) & ~O_NONBLOCK);
     if (errno) {
         code = errno;
-        BytesWrite(&response, B("can't setup file descriptors")); 
+        BytesWrite(&response, B("can't setup file descriptors"));
         goto reportError;
     }
-    
+
     if (
         sigaction(SIGPIPE, &(struct sigaction){ .sa_handler = SIG_DFL }, NULL)
         ||
@@ -526,7 +528,7 @@ static void child(
         sigaction(SIGTERM, &(struct sigaction){ .sa_handler = SIG_DFL }, NULL)
     ) {
         code = errno;
-        BytesWrite(&response, B("can't change signal handlers")); 
+        BytesWrite(&response, B("can't change signal handlers"));
         goto reportError;
     }
 
@@ -585,6 +587,45 @@ static Error createArgv(VM *vm, CStrs *result) {
     return err;
 }
 
+static Error commandArgvDocInner(void *self, RichBlock b) {
+    Strs *argv = self;
+    for (i32 i = 0; i < argv->len; i++) {
+        TRY(RichPrint(b, S(" "), NO_BREAK, argv->a[i]));
+    }
+    return RichPrint(b, "\n");
+}
+static Error commandArgvDoc(void *self, RichBlock b) {
+    i32 indent = 2;
+    TRY(RichPrint(b, S("Executed command:")));
+    return DumpInRichBlock(
+        b, MkIface(IndentStyle, &indent),
+        MkFunc(Doc, commandArgvDocInner, self)
+    );
+}
+
+static Error enrichError(Error err, CStrs argv) {
+    Arena *a = NewArena();
+    Strs escaped = ARENA_MAKE_SLICE(a, Strs, argv.len, argv.len);
+    Bytes buf = {};
+    defer { free(buf.a); }
+
+    for (i32 i = 0; i < argv.len; i++) {
+        buf.len = 0;
+        SHOULD_PASS(ShellEscapeBytes(
+            StrToBytes(InplaceStr(argv.a[i])), true,
+            MkIface(BytesWriter, &buf)
+        ));
+
+        escaped.a[i] = StrCopy(a, BytesToStr(buf));
+    }
+
+    ARENA_NEW(a, Strs, out) escaped;
+
+    return ErrorAttachDoc(
+        err, MkFunc(Doc, commandArgvDoc, out), MkIface(ArenaFreer, a)
+    );
+}
+
 static Error systemRun(void *self, VM *vm) {
     defer { VMArgsRestore(vm); }
     if (IsThreadCanceled()) {
@@ -634,7 +675,7 @@ static Error systemRun(void *self, VM *vm) {
         child(
             in._1, out._1, err_._1, VDirRef(vm->cwd.v).a,
             argv.a, envs.a, statusPipe[1]
-        ); 
+        );
         PANICF("not reachable");
     case -1:
         Error err = LastErrNo();
@@ -669,11 +710,12 @@ static Error systemRun(void *self, VM *vm) {
     } else if (!statusErr.tab) {
         FREE(statusErr);
     }
-    
+
     if (status != 0 && execErr.tab == NULL) {
         if (WIFEXITED(status)) {
             execErr = Errorf(
-                "system", "%zs exited with code %d", argv.a[0], WEXITSTATUS(status),
+                "system", "%zs exited with code %d",
+                argv.a[0], WEXITSTATUS(status)
             );
         } else if (WIFSIGNALED(status)) {
             int signal = WTERMSIG(status);
@@ -685,6 +727,9 @@ static Error systemRun(void *self, VM *vm) {
             }
         } else {
             execErr = Errorf("system", "%zs has been cooked", argv.a[0]);
+        }
+        if (argv.len > 1) {
+            execErr = enrichError(execErr, argv);
         }
     }
     return ErrJoin3(execErr, beforeErr, ErrSkip(JobsRun(afterWait), ErrEnough));

@@ -17,3 +17,14 @@ IMPLEMENT_PROTO(Doc, StrDoc, Str);
 IMPLEMENT_PROTO(Doc, MultiDoc, Docs);
 
 Error DumpInRichBlock(RichBlock b, Style s, Doc doc);
+
+struct DocError {
+    Error  err;
+    Doc    doc;
+    Arena *arena;
+};
+
+Error ErrorAttachDoc(Error err, Doc doc, Freer freer);
+IMPLEMENT_PROTO(Error, DocError, struct DocError);
+Error ErrorRichDisplay(Error err, RichBlock b);
+

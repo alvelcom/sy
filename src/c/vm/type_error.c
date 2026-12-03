@@ -33,17 +33,22 @@ IMPLEMENT_CUSTOM(Error, VMError, struct VMError)
     .Free = vmErrorFree,
 END_IMPLEMENT
 
-void vmStackTraceError(void *self, Writer w) {
+static void vmStackTraceError(void *self, Writer w) {
     struct VMStackTrace *st = self;
     ICALL(st->err, Error, w);
 }
 
-bool vmStackTraceIs(Error self, Error target) {
+static bool vmStackTraceIs(Error self, Error target) {
     struct VMStackTrace *st = self.self;
     return ErrEq(st->err, target);
 }
 
-void vmStackTraceFree(void *self) {
+static Error vmStackTraceUnwrap(void *self) {
+    struct VMStackTrace *st = self;
+    return st->err;
+}
+
+static void vmStackTraceFree(void *self) {
     struct VMStackTrace *st = self;
     FREE(st->err);
     free(self);
@@ -52,6 +57,7 @@ void vmStackTraceFree(void *self) {
 IMPLEMENT_CUSTOM(Error, VMStackTraceError, struct VMStackTrace)
     .Error = vmStackTraceError,
     .Is    = vmStackTraceIs,
+    .Unwrap = vmStackTraceUnwrap,
     .Free  = vmStackTraceFree,
 END_IMPLEMENT
 

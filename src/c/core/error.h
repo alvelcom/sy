@@ -11,7 +11,8 @@ INTERFACE_METHODS(Error)
     // The Error method renders this interface into a readable text form.
     void (*Error)(void *self, Writer w);
 
-    bool (*Is)(Error self, Error theOther);
+    Error (*Unwrap)(void *self);
+    bool  (*Is)(Error self, Error theOther);
 
     // Free deallocates the error. Free is optional to implement.
     void (*Free)(void *self);
@@ -21,7 +22,14 @@ static inline bool ErrEq(Error err, Error target) {
     if (err.tab == target.tab && err.self == target.self) {
         return true;
     }
-    return err.tab && err.tab->Is && err.tab->Is(err, target);
+    if (err.tab && err.tab->Is) {
+        return err.tab->Is(err, target);
+    }
+    if (err.tab && err.tab->Unwrap) {
+        err = ICALL(err, Unwrap);
+        return ErrEq(err, target);
+    }
+    return false;
 }
 
 DEFINE_TUPLE2(isize, Error);

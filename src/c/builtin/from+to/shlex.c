@@ -194,50 +194,16 @@ static Error joinWrite(void *self, Value CONSUME v) {
         state->first = false;
     }
 
-    Str tmp;
+    Bytes tmp;
     if (VIsStr(v)) {
-        tmp = VStrRef(&v);
+        tmp = StrToBytes(VStrRef(&v));
     } else {
         state->tmp.len = 0;
         TRY(VTermWrite(v, MkIface(BytesWriter, &state->tmp)));
-        tmp = BytesToStr(state->tmp);
+        tmp = state->tmp;
     }
 
-
-    static const Str safeChars = S("_+-/%:=@,.");
-    bool safe = true;
-    for (isize i = 0; i < tmp.len; ) {
-        rune r = StrNextRune(tmp, &i);
-        UnicodeCategory cat = RuneGeneralCategory(r);
-        if (cat == UnicodeL || cat == UnicodeM || cat == UnicodeN) {
-            continue;
-        }
-        if (r < 128 && -1 != StrIndexByte(safeChars, r)) {
-            continue;
-        }
-        safe = false;
-        break;
-    }
-
-    if (safe) {
-        BytesWrite(&state->result, StrToBytes(tmp));
-        return NoError;
-    }
-
-    Bytes result = state->result;
-    ZBYTES_APPEND(vm->zone, result, '"');
-    for (isize i = 0; i < tmp.len; i++) {
-        switch (tmp.a[i]) {
-        case '$': case '`': case '"': case '\\':
-            ZBYTES_APPEND(vm->zone, result, '\\');
-        default:
-            ZBYTES_APPEND(vm->zone, result, tmp.a[i]);
-        }
-    }
-    state->result = result;
-    ZBYTES_APPEND(vm->zone, state->result, '"');
-
-    return NoError;
+    return ShellEscapeBytes(tmp, false, MkIface(BytesWriter, &state->result));
 }
 
 static Error join(void *self, VM *vm, i32 inLen) {

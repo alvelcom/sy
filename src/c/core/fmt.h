@@ -27,6 +27,7 @@ Error FormatBool (Writer w, struct Format fmt, bool x);
 
 // EscapeStr takes a string and escapes suitably for double quotes
 Error EscapeBytes(Bytes in, Writer w);
+Error ShellEscapeBytes(Bytes in, bool sy, Writer w);
 IMPLEMENT_PROTO(DirectWriter, EscapeWriter, Writer);
 
 Error FRepeat(Str str, i32 n, Writer w);

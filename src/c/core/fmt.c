@@ -88,6 +88,50 @@ IMPLEMENT_CUSTOM(DirectWriter, EscapeWriter, Writer)
     .Write = escapeWrite,
 END_IMPLEMENT
 
+Error ShellEscapeBytes(Bytes in, bool sy, Writer w) {
+    static const Str safeChars = S("_+-/%:=@,.");
+    bool safe = true;
+    for (isize i = 0; i < in.len; ) {
+        rune r = StrNextRune(BytesToStr(in), &i);
+        UnicodeCategory cat = RuneGeneralCategory(r);
+        if (cat == UnicodeL || cat == UnicodeM || cat == UnicodeN) {
+            continue;
+        }
+        if (r < 128 && -1 != StrIndexByte(safeChars, r)) {
+            continue;
+        }
+        safe = false;
+        break;
+    }
+    if (safe) {
+        return FPut(in, w);
+    }
+
+    TRY(FPutLit("\"", w));
+
+    Bytes tmp = LOCAL(Bytes, 1);
+    tmp.len = 1;
+    for (isize i = 0; i < in.len; i++) {
+        switch (in.a[i]) {
+        case '{':
+            if (!sy) {
+                tmp.a[0] = '{';
+                TRY(FPut(tmp, w));
+                continue;
+            }
+            /* fallthrough */
+        case '$': case '`': case '"': case '\\':
+            TRY(FPutLit("\\", w));
+            /* fallthrough */
+        default:
+            tmp.a[0] = in.a[i];
+            TRY(FPut(tmp, w));
+        }
+    }
+
+    return FPutLit("\"", w);
+}
+
 // FormatParse expect to receive a part of the format string right after %, it
 // then parses a format command and creates struct Format out of it.
 // If `consumed` is not NULL, FormatParse will put format command's length into

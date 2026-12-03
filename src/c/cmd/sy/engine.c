@@ -15,6 +15,7 @@
 #include "ast/printer.h"
 #include "asteval/eval.h"
 #include "builtin/builtin.h"
+#include "richtext/doc.h"
 #include "vm/value.h"
 #include "vm/type_error.h"
 
@@ -387,6 +388,21 @@ static Error renderMultiError(Loader *l, Errors errs, RichBlock block) {
     return NoError;
 }
 
+static bool showStackTrace(Loader *l, Values stack) {
+    if (stack.len == 0) {
+        return false;
+    }
+    if (stack.len > 1) {
+        return true;
+    }
+    Value location = stack.a[0];
+    if (VType(location) != VSourceRange) {
+        return true;
+    }
+    SourceRange range = location.sourceRange.range;
+    SourceFile *sf = LoaderGetBySourcePos(l, range.begin);
+    return sf && sf->path.a != ReplPath.a;
+}
 
 void LoaderFormatError(Loader *l, Error err, Writer w) {
     RichBlock block = NewRichBlock(w);
@@ -400,18 +416,18 @@ void LoaderFormatError(Loader *l, Error err, Writer w) {
 
     struct VMStackTrace *st = CAST(err, VMStackTraceError);
     if (st && st->used) {
-        FREE(RichPrint(block, "Traceback:\n"));
         Values stack = (Values){ &st->stack[0].v, st->used };
-        RichBlock sub = ICALL(block, Block, (Style){});
-        FREE(renderStack(l, stack, sub));
-        FREE(ICALL(block, EndBlock, sub));
+        if (showStackTrace(l, stack)) {
+            FREE(RichPrint(block, "Traceback:\n"));
+            RichBlock sub = ICALL(block, Block, (Style){});
+            FREE(renderStack(l, stack, sub));
+            FREE(ICALL(block, EndBlock, sub));
+        }
         err = st->err;
     }
 
-    FREE(RichPrint(block, BOLD, ErrorKind(err), ": "));
+    FREE(ErrorRichDisplay(err, block));
     FREE(EndRichBlock(w, block));
-    ICALL(err, Error, w);
-    FREE(FPutLit("\n", w));
 }
 
 void InitRuntime(Runtime *r, Str2s environ) {

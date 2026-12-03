@@ -256,6 +256,10 @@ Error ErrJoin3(Error err1, Error err2, Error err3) {
 }
 
 Str ErrorKind(Error err) {
+    if (err.tab && err.tab->Unwrap) {
+        err = ICALL(err, Unwrap);
+    }
+
     struct StrError *serr = CAST(err, StrError);
     if (serr) {
         return InplaceStr(serr->kind);
