@@ -76,9 +76,12 @@ IMPLEMENT_CUSTOM(Error, DocError, struct DocError)
 END_IMPLEMENT
 
 Error ErrorRichDisplay(Error err, RichBlock b) {
+    assert(err.tab != NULL);
+
     struct DocError *docErr = CAST(err, DocError);
     while (docErr == NULL && err.tab->Unwrap) {
         err = ICALL(err, Unwrap);
+        assert(err.tab != NULL);
         docErr = CAST(err, DocError);
     }
     if (docErr != NULL) {
