@@ -655,6 +655,7 @@ static Error systemRun(void *self, VM *vm) {
         Error err = LastErrNo();
         return Errorf("pipe", "can't create a pipe: %w", err);
     }
+    defer { close(statusPipe[0]); }
     APPEND_LOCAL(beforeWait, MkFDCloserJob(statusPipe[1]));
 
     T2(int, Error) in = getSourceFD(vm->in,  &beforeWait, &afterWait, &vm->stat);
