@@ -268,16 +268,8 @@ static T2(int, Error) getSourceFD(
     }
 
     int fds[2];
-    if (pipe2(fds, O_CLOEXEC)) {
+    if (pipe2(fds, O_CLOEXEC | O_NONBLOCK)) {
         Error err = LastErrNo();
-        return (T2(int, Error)){
-            -1, Errorf("pipe", "can't create a pipe: %w", err)
-        };
-    }
-    if (fcntl(fds[1], F_SETFL, O_NONBLOCK)) {
-        Error err = LastErrNo();
-        close(fds[0]);
-        close(fds[1]);
         return (T2(int, Error)){
             -1, Errorf("pipe", "can't create a pipe: %w", err)
         };
@@ -347,14 +339,7 @@ static T2(int, Error) getSinkFD(
     //  - fds[1] for an external process to write to;
     //  - fds[0] for us to read from.
     int fds[2];
-    if (pipe2(fds, O_CLOEXEC)) {
-        return (T2(int, Error)){
-            -1, Errorf("pipe", "can't create a pipe: %w", LastErrNo())
-        };
-    }
-    if (fcntl(fds[0], F_SETFL, O_NONBLOCK)) {
-        Close(fds[0]);
-        Close(fds[1]);
+    if (pipe2(fds, O_CLOEXEC | O_NONBLOCK)) {
         return (T2(int, Error)){
             -1, Errorf("pipe", "can't create a pipe: %w", LastErrNo())
         };
