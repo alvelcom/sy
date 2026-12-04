@@ -52,7 +52,7 @@ void InitVM(VM *vm, Global *global) {
 
         .global = global,
 
-        .cwd.v = MkCWD(NULL),
+        .cwd.v = MkRootDir(NULL),
         .env.v = MkEmptyMap,
         .cookies.v = MkEmptyList,
 

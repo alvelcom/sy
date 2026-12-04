@@ -881,6 +881,7 @@ Value MkHeapFrame(Zone *z, i32 vars);
 
 Str VDirRef(Value v);
 Value MkCWD(Zone *z);
+Value MkRootDir(Zone *z);
 Value VChangeDir(Zone *z, CONSUME Value cwd, Str path);
 T2(int, Error) OpenAt(Value cwd, Value name, int flags, mode_t mode);
 Value VDirGlobSingle(Value cwd, Value pattern);

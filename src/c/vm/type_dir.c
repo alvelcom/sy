@@ -73,6 +73,10 @@ Value MkCWD(Zone *z) {
     return mkDir(z, (Str){name, len});
 }
 
+Value MkRootDir(Zone *z) {
+    return mkDir(z, S("/"));
+}
+
 Value VChangeDir(Zone *z, CONSUME Value cwd, Str path) {
     Arena a = {};
     char buf[512];

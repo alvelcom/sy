@@ -66,8 +66,16 @@ int main(int argc, char *argv[], char *envp[]) {
     InitRuntime(&runtime, environ);
     defer { FreeRuntime(&runtime); }
 
+    Value cwd = MkCWD(runtime.vm.zone);
+    Error err = AS(cwd, Error);
+    if (err.tab) {
+        EPrintf("sy: %w\n", err);
+        return -1;
+    }
+    MSet(&runtime.vm.cwd, cwd);
+
     Cmd sy = NewSy(&a, &runtime);
-    Error err = RuntimeRunCmd(&runtime, sy, args);
+    err = RuntimeRunCmd(&runtime, sy, args);
     if (err.tab) {
         DECL_BUF_WRITER(bufErr, StdErr, 512);
         LoaderFormatError(&runtime.loader, err, bufErr);

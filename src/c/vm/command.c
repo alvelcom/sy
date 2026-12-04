@@ -348,26 +348,35 @@ static Error cdRun(void *self, VM *vm) {
 
     Value dir = {};
     if (vm->argstack.len == 0) {
+        ZStr path = S("/\0");
         char *home = getenv("HOME");
-        dir = VChangeDir(vm->zone, VBorrow(vm->cwd.v), InplaceStr(home));
-    } else if (vm->argstack.len == 1) {
-        Value v = MTake(&vm->argstack.a[0]);
-        defer { VRelease(v); }
-
-        if (!VIsStr(v)) {
-            return Errorf("dir", "cd: expected a string argument, but got %t",
-                VTypeName(v));
+        if (home != NULL && *home != '\0') {
+            path = InplaceStr(home);
         }
-        Str path = VStrRef(&v);
-        dir = VChangeDir(vm->zone, VBorrow(vm->cwd.v), path);
+        dir = VChangeDir(vm->zone, MBorrow(&vm->cwd), path);
+    } else if (vm->argstack.len == 1) {
+        Value name = MBorrow(&vm->argstack.a[0]);
+
+        Value found = {};
+        defer { VRelease(found); }
+        if (VType(name) == VXStr) {
+            found = VDirGlobSingle(MBorrow(&vm->cwd), name);
+            TRY(AS(found, Error));
+            name = found;
+        }
+        if (!VIsStr(name)) {
+            return Errorf(
+                "dir", "cd: expected a string argument, but got %s",
+                VTypeName(name)
+            );
+        }
+        Str path = VStrRef(&name);
+        dir = VChangeDir(vm->zone, MBorrow(&vm->cwd), path);
     } else {
         return Errorf("dir", "cd: too many arguments");
     }
 
-    Error err = AS(dir, Error);
-    if (err.tab) {
-        return err;
-    } 
+    TRY(AS(dir, Error));
     MSet(&vm->cwd, dir);
     return NoError;
 }
