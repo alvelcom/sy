@@ -101,14 +101,14 @@ int ANSITermInFD(ANSITerm *term) {
 }
 int ANSITermOutFD(ANSITerm *term) {
     DirectWriter w = term->out;
-    if (w.tab == &FDDirectWriter) {
+    if (w.tab == &FDDirectWriter || w.tab == &FDDirectForceWriter) {
         return (int)(intptr_t)w.self;
     }
     return -1;
 }
 int ANSITermErrFD(ANSITerm *term) {
     DirectWriter w = term->err;
-    if (w.tab == &FDDirectWriter) {
+    if (w.tab == &FDDirectWriter || w.tab == &FDDirectForceWriter) {
         return (int)(intptr_t)w.self;
     }
     return -1;
