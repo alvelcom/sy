@@ -69,6 +69,10 @@ static Error mkPrompt(Str cwd, Writer w) {
         hostname.a[1] = '\0';
     }
     hostname.len = strnlen(hostname.a, hostname.cap);
+    isize dot = BytesIndexByte(hostname, '.');
+    if (dot > 0) {
+        hostname.len = dot;
+    }
 
     Arena a = {};
     defer { FreeArena(&a); }
