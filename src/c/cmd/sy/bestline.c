@@ -1197,7 +1197,7 @@ static isize bestlineCompleteLine(struct bestlineState *ls, char *seq, int size)
         ls->comps = (Completions){};
         ls->compBegin = -1;
         ls->compEnd = -1;
-        bestlineRefreshLine(ls);
+        refreshLine(ls, false, false);
     }
 
     for (;;) {
@@ -1344,10 +1344,10 @@ reread:
         }
     }
     l->prompt = oldprompt;
-    bestlineRefreshLine(l);
+    refreshLine(l, false, false);
     abFree(&prompt);
     abFree(&ab);
-    bestlineRefreshLine(l);
+    refreshLine(l, false, false);
     return rc;
 }
 
