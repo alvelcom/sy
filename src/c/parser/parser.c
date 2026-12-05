@@ -1582,6 +1582,8 @@ static NodeCmd maybeBlockOrArrow(parser *p) {
     }
 
     if (expectSymbols(p, S("->"), 0, NULL)) {
+        stayIndented(p);
+
         NodeCmd  cmd = {};
         NodeExpr expr = {};
         if (isCommand(p)) {
