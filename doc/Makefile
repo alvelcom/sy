@@ -56,6 +56,17 @@ menu.html: menu.rst sitemap.json
 	pandoc --lua-filter filter.lua -o $@ $<
 	sed -i 's/[$$]/\&dollar;/' $@
 
+web/dev-builds/index.json:
+	[ -f "$@" ] || touch "$@"
+
+dev-builds-list.html: web/dev-builds/index.json
+	./gen-devlist.sy
+
+web/dev-builds/index.html: dev-builds.rst dev-builds-list.html web/dev-builds/list.html
+	$(PANDOC)							\
+		-M include-menu=true			\
+		-o $@ dev-builds.rst
+
 web/index.html: bits/examples.rst
 
 sitemap.json:

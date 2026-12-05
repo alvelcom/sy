@@ -280,6 +280,9 @@ pre {
   overflow: visible;
   line-height: 1.2;
 }
+pre.ascii-art {
+  line-height: 1;
+}
 code {
   font-size: 85%;
   margin: 0;
@@ -498,6 +501,10 @@ li:has(> .point-header) {
   table thead, table tbody, table th {
     border: 0;
   }
+}
+
+tr.download-group {
+  border-top: dashed 1px var(--comment-text-color);
 }
 
 .dictionary-list {

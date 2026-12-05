@@ -39,20 +39,17 @@ It's in alpha and it's not fully implemented, e.g. no YAML, no Windows. The
 focus is to get the language and runtime right, then focus on the interactive
 shell and standard library.
 
-How to Get It?
---------------
-
-It is currently in a closed alpha. Fill out `the form`_, if you want to try it
-out.
-
-.. _the form: https://forms.gle/N2TzVLSHVZHbYLfh9
-
 Examples
 --------
 
 .. include:: bits/examples.rst
 
-Next Step
----------
+Next Steps
+----------
 
-Read a :tutorial:`language intro <intro>`.
+Read a :tutorial:`language intro <intro>`, `install`_ or `check sources`_.
+You can also leave `a feedback`_.
+
+.. _install: /dev-builds/
+.. _check sources: https://github.com/alvelcom/sy
+.. _a feedback: https://forms.gle/N2TzVLSHVZHbYLfh9
