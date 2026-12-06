@@ -75,8 +75,7 @@ static inline T2(Value, Error) parseStr(Zone *z, Reader r) {
             default:
                 free(buf.a);
                 RETURN({}, Errorf(
-                    "json", "bad character '\\%c' (0x%02X)",
-                    space.a[i], space.a[i]
+                    "json", "bad character 0x%02X", space.a[i]
                 ));
             case 0x20 ... 0x21:
             case 0x23 ... 0x5B:
@@ -104,20 +103,45 @@ static inline T2(Value, Error) parseStr(Zone *z, Reader r) {
                     if (i + 5 >= space.len) {
                         goto outOfLoop;
                     }
-                    i += 2;
                     rune r = 0;
                     for (i32 j = 0; j < 4; j++) {
                         i32 result = 0;
-                        Error err = HexDigit(space.a[i + j], &result);
+                        Error err = HexDigit(space.a[i + j + 2], &result);
                         if (err.tab) {
                             free(buf.a);
                             RETURN({}, err);
                         }
                         r |= result << (4*(3 - j));
                     }
+                    if (0xD800 <= r && r <= 0xDBFF) {
+                        // handle a surrogate pair
+                        if (i + 11 >= space.len) {
+                            goto outOfLoop;
+                        }
+                        if (space.a[i + 6] != '\\' || space.a[i + 7] != 'u') {
+                            free(buf.a);
+                            RETURN({}, Errorf("json", "bad Unicode: expected low surrogate"));
+                        }
+                        rune low = 0;
+                        for (i32 j = 0; j < 4; j++) {
+                            i32 result = 0;
+                            Error err = HexDigit(space.a[i + j + 8], &result);
+                            if (err.tab) {
+                                free(buf.a);
+                                RETURN({}, err);
+                            }
+                            low |= result << (4*(3 - j));
+                        }
+                        if (low < 0xDC00 || 0xDFFF < low) {
+                            free(buf.a);
+                            RETURN({}, Errorf("json", "bad Unicode: bad low surrogate"));
+                        }
+                        r = 0x10000 + ((r - 0xD800)<<10) + (low - 0xDC00);
+                        i += 6;
+                    }
                     GROW(buf, buf.len + 4);
                     FixedBytesAppendRune(&buf, r);
-                    i += 3;
+                    i += 5;
                     continue;
                 }
                 default:
