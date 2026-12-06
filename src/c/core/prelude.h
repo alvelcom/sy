@@ -197,6 +197,9 @@ DEFINE_TUPLE2(i32, u32);
     MIN_a < MIN_b ? MIN_a : MIN_b;  \
 })
 
+#define MAX_CAST(t, a, b) MAX((t)(a), (t)(b))
+#define MIN_CAST(t, a, b) MIN((t)(a), (t)(b))
+
 #define CLAMP(v, min, max) ({               \
     MUST_HAVE_SAME_TYPE(v, min);            \
     MUST_HAVE_SAME_TYPE(v, max);            \
@@ -274,26 +277,40 @@ DEFINE_SLICE(charPtr, charPtrs);
 #define B(s) ((Bytes)    {.a = s SPACE16, .len = sizeof(s) - 1})
 #define I(s) ((InlineStr){.a = s SPACE16, .len = sizeof(s) - 1})
 
+#define ALIGNOF16(expr) \
+    (16 > alignof(typeof(expr)) ? 16 : alignof(typeof(expr)))
+
+#define GROW(c, minTarget)                                      \
+    do {                                                        \
+        isize grow_to = (minTarget);                            \
+        if ((c).cap < grow_to) {                                \
+            typeof((c).a) ptr = NULL;                           \
+            isize grow_align = ALIGNOF16(*ptr);                 \
+            isize grow_cap = MAX_CAST(isize,                    \
+                (c).cap*2, 16/sizeof(*ptr));                    \
+            if (grow_cap < grow_to) {                           \
+                grow_cap = ROUNDUP(ALIGNOF16(*ptr), grow_to);   \
+            }                                                   \
+            isize grow_size = grow_cap * sizeof(*ptr);          \
+            ptr = aligned_alloc(grow_align, grow_size);         \
+            if (!ptr) { Panicf("OOM: can't grow %s", S(#c)); }  \
+            if ((c).a != NULL) {                                \
+                if ((c).len > 0) {                              \
+                    memcpy(ptr, (c).a, (c).len * sizeof(*ptr)); \
+                }                                               \
+                free((c).a);                                    \
+            }                                                   \
+            (c).a = ptr;                                        \
+            (c).cap = grow_cap;                                 \
+        }                                                       \
+    } while (false)
+
+
 // APPEND adds one element to the slice c
 #define APPEND(c, ...)                                          \
     do {                                                        \
         if (unlikely((c).len == (c).cap)) {                     \
-            typeof((c).a) ptr = NULL;                           \
-            isize cap = (c).cap == 0 ? 1 : (c).cap * 2;         \
-            isize align = alignof(typeof(*ptr)) ;               \
-            if (align < 8) {                                    \
-                cap *= 8 / align;                               \
-                align = 8;                                      \
-            }                                                   \
-            isize size = cap * sizeof(*ptr);                    \
-            ptr = aligned_alloc(align, size);                   \
-            assert(ptr);                                        \
-            if ((c).a) {                                        \
-                memcpy(ptr, (c).a, (c).len * sizeof(*ptr));     \
-                free((c).a);                                    \
-            }                                                   \
-            (c).a = ptr;                                        \
-            (c).cap = cap;                                      \
+            GROW((c), (c).len + 1);                             \
         }                                                       \
         assert((c).len < (c).cap);                              \
         (c).a[(c).len++] = (__VA_ARGS__);                       \

@@ -153,7 +153,7 @@ u64 ParseU64(Reader r, Error *err) {
         }
         if (i > 0) {
             break;
-        } 
+        }
 
         char c[16];
         c[0] = (u8)next;
@@ -195,7 +195,7 @@ f64 ParseF64(Reader r, Error *err) {
      */
     f64 out = 0;
     f64 sign = 1;
-    
+
     // parse integer part
     for (i32 i = 0; ; i++) {
         i16 next = ReaderPeekChar(r, err);
@@ -253,3 +253,13 @@ f64 ParseF64(Reader r, Error *err) {
 }
 
 bool ParseBool(Reader r, Error *err);
+
+Error HexDigit(unsigned char c, i32 *result) {
+    switch (c) {
+    case '0'...'9': *result = c - '0' + 0x0; return NoError;
+    case 'A'...'F': *result = c - 'A' + 0xA; return NoError;
+    case 'a'...'f': *result = c - 'a' + 0xA; return NoError;
+    default:
+        return Errorf("hex", "not a hex digit: '%c' (0x%02X)", c, c);
+    }
+}

@@ -6,6 +6,8 @@
 #include "core/simd.h"
 #include "core/str.h"
 
+void FixedBytesAppendRune(Bytes *b, rune r);
+
 static always_inline Bytes NewBytes(isize len, isize cap) {
     assert(len < cap);
     cap = ROUNDUP((isize)32, cap);

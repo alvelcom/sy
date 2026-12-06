@@ -471,7 +471,7 @@ Error FVPrintf(Writer w, const char *restrict fmt, va_list ap) {
             }
             begin = end;
         }
-        if (*begin != '%') { 
+        if (*begin != '%') {
             continue;
         }
         begin++;
@@ -545,7 +545,7 @@ Error FVPrintf(Writer w, const char *restrict fmt, va_list ap) {
                 tmp.len = snprintf(tmp.a, tmp.cap, tmpFmt.a, va_arg(ap, void *));
                 break;
             }
-            case 'd': case 'u': case 'b': case 'o': case 'x': case 'X': { 
+            case 'd': case 'u': case 'b': case 'o': case 'x': case 'X': {
                 Bytes tmpFmt = LOCAL(Bytes, 32); // 32 should be enough for
                                                  // a format to fit in
                 APPEND_LOCAL(tmpFmt, '%');
@@ -655,34 +655,14 @@ void Panicf(const char *restrict fmt, ...) {
 }
 
 Error FPutRune(rune r, Writer w) {
-    const rune rune1Max = (1<<7) - 1;
-	const rune rune2Max = (1<<11) - 1;
-	const rune rune3Max = (1<<16) - 1;
-    const rune runeMax  = 0x10FFFF;
-    const rune surrogateMin = 0xD800;
-	const rune surrogateMax = 0xDFFF;
-
-    Bytes buf = LOCAL(Bytes, 4);
-    if (r <= rune1Max) {
-        APPEND_LOCAL(buf, r);
-    } else if (r <= rune2Max) {
-        APPEND_LOCAL(buf, 0b11000000 | (r>>6));
-        APPEND_LOCAL(buf, 0b10000000 | (r&0b00111111));
-    } else if (r < surrogateMin || (surrogateMax < r && r <= rune3Max)) {
-        APPEND_LOCAL(buf, 0b11100000 | (r>>12));
-        APPEND_LOCAL(buf, 0b10000000 | ((r>>6)&0b00111111));
-        APPEND_LOCAL(buf, 0b10000000 | (r&0b00111111));
-    } else if (r > rune3Max && r <= runeMax) {
-        APPEND_LOCAL(buf, 0b11110000 | (r>>18));
-        APPEND_LOCAL(buf, 0b10000000 | ((r>>12)&0b00111111));
-        APPEND_LOCAL(buf, 0b10000000 | ((r>>6)&0b00111111));
-        APPEND_LOCAL(buf, 0b10000000 | (r&0b00111111));
+    Bytes space = SLICE_UNUSED(*w.self);
+    if (likely(space.len >= 4)) {
+        FixedBytesAppendRune(w.self, r);
+        return NoError;
     } else {
-        // error, put U+FFFD
-        APPEND_LOCAL(buf, 0xEF);
-        APPEND_LOCAL(buf, 0xBF);
-        APPEND_LOCAL(buf, 0xBD);
+        Bytes buf = LOCAL(Bytes, 16);
+        FixedBytesAppendRune(&buf, r);
+        return FPut(buf, w);
     }
-
-    return FPut(buf, w);
 }
+

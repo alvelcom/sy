@@ -44,7 +44,7 @@ static Error mkUnexpectedError(Reader r, Str s) {
     char c = ReaderPeekChar(r, &err);
     FREE(err);
     return Errorf(
-        "json", "json: unexpected byte '%c' (0x%02x) in %yq%s%s", 
+        "json", "json: unexpected byte '%c' (0x%02x) in %yq%s%s",
         c, c, SLICE_TRUNCATE(*r.self, 10), joiner, s
     );
 }
@@ -71,30 +71,61 @@ static inline T2(Value, Error) parseStr(Zone *z, Reader r) {
     for (;;) {
         isize i = 0;
         for (; i < space.len; i++) {
-            switch(space.a[i]) {
+            switch ((u8)space.a[i]) {
             default:
+                free(buf.a);
+                RETURN({}, Errorf(
+                    "json", "bad character '\\%c' (0x%02X)",
+                    space.a[i], space.a[i]
+                ));
+            case 0x20 ... 0x21:
+            case 0x23 ... 0x5B:
+            case 0x5D ... 0xFF:
                 APPEND(buf, space.a[i]);
                 continue;
             case '"':
                 Value out = MkStrFromBytes(buf);
                 *r.self = SHIFT(space, i+1);
                 RETURN(out);
-            case '\0'...'\x1F':
-                NOT_IMPLEMENTED();
-                continue;
             case '\\':
                 if (i + 1 >= space.len) {
                     goto outOfLoop;
                 }
-                i++;
-                switch (space.a[i]) {
-                case '\\': APPEND(buf, '\\'); continue;
-                case '\"': APPEND(buf, '\"'); continue;
-                case 'a':  APPEND(buf, '\a'); continue;
-                case 'b':  APPEND(buf, '\b'); continue;
-                case 'n':  APPEND(buf, '\n'); continue;
-                case 'r':  APPEND(buf, '\r'); continue;
-                default: NOT_IMPLEMENTED();
+                switch (space.a[i + 1]) {
+                case '\"': i++; APPEND(buf, '\"'); continue;
+                case '\\': i++; APPEND(buf, '\\'); continue;
+                case '/':  i++; APPEND(buf, '/');  continue;
+                case 'b':  i++; APPEND(buf, '\b'); continue;
+                case 'f':  i++; APPEND(buf, '\f'); continue;
+                case 'n':  i++; APPEND(buf, '\n'); continue;
+                case 'r':  i++; APPEND(buf, '\r'); continue;
+                case 't':  i++; APPEND(buf, '\t'); continue;
+                case 'u': {
+                    if (i + 5 >= space.len) {
+                        goto outOfLoop;
+                    }
+                    i += 2;
+                    rune r = 0;
+                    for (i32 j = 0; j < 4; j++) {
+                        i32 result = 0;
+                        Error err = HexDigit(space.a[i + j], &result);
+                        if (err.tab) {
+                            free(buf.a);
+                            RETURN({}, err);
+                        }
+                        r |= result << (4*(3 - j));
+                    }
+                    GROW(buf, buf.len + 4);
+                    FixedBytesAppendRune(&buf, r);
+                    i += 3;
+                    continue;
+                }
+                default:
+                    free(buf.a);
+                    RETURN({}, Errorf(
+                        "json", "bad escape '\\%c' (0x%02X)",
+                        space.a[i], space.a[i]
+                    ));
                 }
             }
         }

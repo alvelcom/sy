@@ -47,3 +47,5 @@ u64  ParseU64(Reader r, Error *err);
 i64  ParseI64(Reader r, Error *err);
 f64  ParseF64(Reader r, Error *err);
 bool ParseBool(Reader r, Error *err);
+
+Error HexDigit(unsigned char c, i32 *result);
