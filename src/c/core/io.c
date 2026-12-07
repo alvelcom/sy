@@ -305,13 +305,11 @@ static Error strRead(void *self, Bytes *buf) {
     r->s.len -= len;
     buf->len += len;
 
-    return NoError;
+    return len == 0 ? ErrEOF : NoError;
 }
 
 static Error strFetch(void *self) {
-    struct StrReader *r = self;
-
-    return r->s.len > 0 ? NoError : ErrEOF;
+    return ErrEOF;
 }
 
 TYPE_INFO_FIELDS_(StrReader, struct StrReader)

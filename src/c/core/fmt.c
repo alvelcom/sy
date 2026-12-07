@@ -37,21 +37,20 @@ static bool shouldEscapeChar(u8 c) {
 }
 
 Error EscapeChar(u8 c, Writer w) {
-    char buf[32];
-    Str s = {buf, 0};
+    Bytes b = LOCAL(Bytes, 16);
     switch (c) {
-    case '"':  s = S("\\\""); break;
-    case '\\': s = S("\\\\"); break;
-    case '\n': s = S("\\n");  break;
-    case '\r': s = S("\\r");  break;
-    case '\t': s = S("\\t");  break;
-    case '\e': s = S("\\e");  break;
-    case '\b': s = S("\\b");  break;
+    case '"':  b = B("\\\""); break;
+    case '\\': b = B("\\\\"); break;
+    case '\n': b = B("\\n");  break;
+    case '\r': b = B("\\r");  break;
+    case '\t': b = B("\\t");  break;
+    case '\e': b = B("\\e");  break;
+    case '\b': b = B("\\b");  break;
     default:
-        s.len = snprintf(buf, sizeof(buf), "\\x%02x", (unsigned char)c);
+        b.len = snprintf(b.a, b.cap, "\\x%02x", (unsigned char)c);
     }
 
-    return FPuts(s, w);
+    return FPut(b, w);
 }
 
 Error EscapeBytes(Bytes in, Writer w) {
@@ -86,6 +85,53 @@ static Error escapeWrite(void *self, Bytes in, isize *written) {
 IMPLEMENT_CUSTOM(DirectWriter, EscapeWriter, Writer)
     .selfTI = &WriterTI,
     .Write = escapeWrite,
+END_IMPLEMENT
+
+Error JSONEscapeBytes(Bytes in, Writer w) {
+    for (isize begin = 0; begin < in.len; ) {
+        isize end = begin;
+        for (; end < in.len && !shouldEscapeChar(in.a[end]); end++);
+
+        if (begin != end) {
+            TRY(ICALL(w, Write, SUBSLICE(in, begin, end)));
+            begin = end;
+        }
+
+        if (begin >= in.len) {
+            break;
+        }
+
+        Bytes esc = LOCAL(Bytes, 6);
+        switch (in.a[begin]) {
+        case '\"': esc = B("\\\""); break;
+        case '\\': esc = B("\\\\"); break;
+        case '/':  esc = B("\\/");  break;
+        case 'b':  esc = B("\\b");  break;
+        case 'f':  esc = B("\\f");  break;
+        case 'n':  esc = B("\\n");  break;
+        case 'r':  esc = B("\\r");  break;
+        case 't':  esc = B("\\t");  break;
+        default:
+            FPrintf(
+                MkIface(FixedBytesWriter, &esc),
+                "\\u%04X", (unsigned char)in.a[begin]
+            );
+        }
+        FPut(esc, w);
+        begin++;
+    }
+    return NoError;
+}
+
+static Error jsonEscapeWrite(void *self, Bytes in, isize *written) {
+    Writer *sink = self;
+    if (written) *written += in.len;
+    return JSONEscapeBytes(in, *sink);
+}
+
+IMPLEMENT_CUSTOM(DirectWriter, JSONEscapeWriter, Writer)
+    .selfTI = &WriterTI,
+    .Write = jsonEscapeWrite,
 END_IMPLEMENT
 
 Error ShellEscapeBytes(Bytes in, bool sy, Writer w) {

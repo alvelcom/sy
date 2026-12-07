@@ -20,6 +20,10 @@ INTERFACE_METHODS(Reader) // Based on Bytes *
     // Read reads bytes and appends them to *buf, i.e. it puts them to
     // buf->a[len..cap] and then increments buf->len
     Error (*Read)(void *self, Bytes *buf);
+
+    // Fetch adds more data to the reader's buffer. The buffer should not be full.
+    // Errors are forwarded without delay, hence ErrEOF means no new data can be
+    // added to a buffer.
     Error (*Fetch)(void *self);
 END_INTERFACE
 DEFINE_TUPLE2(Reader, Freer);

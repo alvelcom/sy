@@ -13,7 +13,7 @@ END_TYPE_INFO_FIELDS
 static Error bufFetch(void *self) {
     struct BufferedReader *br = self;
     if (br->buf.len == br->originalBuf.cap) {
-        return NoError;
+        Panicf("buffer is full");
     }
 
     if (br->buf.a != br->originalBuf.a) {

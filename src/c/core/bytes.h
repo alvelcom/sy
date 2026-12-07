@@ -40,6 +40,12 @@ static always_inline void BytesWrite(Bytes *into, Bytes from) {
     *into = BytesAppend(*into, from);
 }
 
+static always_inline void FixedBytesWrite(Bytes *into, Bytes from) {
+    assert(into->cap - into->len >= from.len);
+    memcpy(into->a + into->len, from.a, from.len);
+    into->len += from.len;
+}
+
 static inline isize BytesIndexByte(Bytes haystack, u8 needle) {
     return StrIndexByte(BytesToStr(haystack), needle);
 }
