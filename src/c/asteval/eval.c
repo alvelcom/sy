@@ -534,7 +534,15 @@ static Error matchBorrow(VM *vm, NodeExpr expr, CONSUME Value v) {
             parts = SUBSLICE(parts, 0, parts.len - 1);
         }
 
-        assert(parts.len == 1);
+        if (parts.len > 1) {
+            SourceRange range = {
+                .begin = parts.a[0].base->range.begin,
+                .end   = LAST(parts).base->range.end,
+            };
+            return enrich(vm, range, Errorf(
+                "match", "too many pattern-matching components"
+            ));
+        }
         NodeExpr next = parts.a[0];
         if (next.type == NInlineExpr) {
             next = next.inlineExpr->expr;
