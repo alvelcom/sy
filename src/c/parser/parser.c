@@ -1759,6 +1759,9 @@ static NodeCmd unaryCommand(parser *p) {
             .arrow = redir,
             .file = word(p),
         };
+        if (r->file.type == NNull) {
+            errorf(p, "no filename provided");
+        }
         r->base = base(p, begin);
         out = NodeRedirectToCmd(r);
     }
@@ -1777,6 +1780,9 @@ static NodeCmd unaryCommand(parser *p) {
             .arrow = redir,
             .file = word(p),
         };
+        if (r->file.type == NNull) {
+            errorf(p, "no filename provided");
+        }
         r->base = base(p, begin);
         out = NodeRedirectToCmd(r);
     }
