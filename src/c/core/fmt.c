@@ -106,11 +106,11 @@ Error JSONEscapeBytes(Bytes in, Writer w) {
         case '\"': esc = B("\\\""); break;
         case '\\': esc = B("\\\\"); break;
         case '/':  esc = B("\\/");  break;
-        case 'b':  esc = B("\\b");  break;
-        case 'f':  esc = B("\\f");  break;
-        case 'n':  esc = B("\\n");  break;
-        case 'r':  esc = B("\\r");  break;
-        case 't':  esc = B("\\t");  break;
+        case '\b': esc = B("\\b");  break;
+        case '\f': esc = B("\\f");  break;
+        case '\n': esc = B("\\n");  break;
+        case '\r': esc = B("\\r");  break;
+        case '\t': esc = B("\\t");  break;
         default:
             FPrintf(
                 MkIface(FixedBytesWriter, &esc),

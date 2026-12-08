@@ -15,7 +15,7 @@ rune StrNextRune(Str sb, isize *pos) {
     assert(sb.a != 0);
     isize tmp = 0;
     if (pos == 0)       { pos = &tmp; }
-    if (*pos >= sb.len) { return EOF; }
+    if (*pos >= sb.len) { return 0;   }
 
     u8 *base = (u8 *)sb.a + *pos;
 

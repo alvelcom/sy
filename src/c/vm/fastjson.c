@@ -91,14 +91,14 @@ static inline T2(Value, Error) parseStr(Zone *z, Reader r) {
                     goto outOfLoop;
                 }
                 switch (space.a[i + 1]) {
-                case '\"': i++; APPEND(buf, '\"'); continue;
-                case '\\': i++; APPEND(buf, '\\'); continue;
-                case '/':  i++; APPEND(buf, '/');  continue;
-                case 'b':  i++; APPEND(buf, '\b'); continue;
-                case 'f':  i++; APPEND(buf, '\f'); continue;
-                case 'n':  i++; APPEND(buf, '\n'); continue;
-                case 'r':  i++; APPEND(buf, '\r'); continue;
-                case 't':  i++; APPEND(buf, '\t'); continue;
+                case '\"': i++; BytesWrite(&buf, B("\"")); continue;
+                case '\\': i++; BytesWrite(&buf, B("\\")); continue;
+                case '/':  i++; BytesWrite(&buf, B("/"));  continue;
+                case 'b':  i++; BytesWrite(&buf, B("\b")); continue;
+                case 'f':  i++; BytesWrite(&buf, B("\f")); continue;
+                case 'n':  i++; BytesWrite(&buf, B("\n")); continue;
+                case 'r':  i++; BytesWrite(&buf, B("\r")); continue;
+                case 't':  i++; BytesWrite(&buf, B("\t")); continue;
                 case 'u': {
                     if (i + 5 >= space.len) {
                         goto outOfLoop;

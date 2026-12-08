@@ -57,3 +57,11 @@ static inline i8 Byte16IndexByte(Bytes haystack, u8 needle) {
     u16 mask = u8x16EqualMask(data, u8x16Init(needle));
     return mask ? __builtin_ctz(mask) : -1;
 }
+
+// test if `child`'s addresses are inside `parent`
+static inline bool BytesInsideOf(Bytes parent, Bytes child) {
+    if (parent.a == NULL || parent.cap == 0 || child.a == NULL || child.len == 0) {
+        return false;
+    }
+    return parent.a <= child.a && child.a + child.len <= parent.a + parent.cap;
+}

@@ -765,6 +765,7 @@ Value VStrSlice(Value CONSUME in, i32 begin, i32 end);
 
 bool  VIsSingleLineStr(Value v); // v is str and has no \n
 
+Error VFormat(Value in, struct Format fmt, Writer w);
 Error VStrRawWrite(Value in, Writer w); // if v is str, print raw
 Error VTermWrite(Value in, Writer w);   // if v is str and has no \n, print raw
 Error VTermWriteln(Value in, Writer w); // + \n

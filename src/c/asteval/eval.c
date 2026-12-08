@@ -187,6 +187,7 @@ static Error assignCmd(VM *vm, NodeAssign *assign) {
     vm->out.arc = &out->arc.arc;
 
     Error err = EvalCmd(vm, assign->rightCmd);
+    FREE(SinkFlushln(&vm->out));
     ExValues right = CaptureFinalize(&out->c);
     if (err.tab) {
         MCleanAll(E2Ms(right));

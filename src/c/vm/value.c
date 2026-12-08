@@ -443,20 +443,6 @@ u128 vGenericFormatHash(Value v, u128 chain) {
     return HasherDigest(&hash);
 }
 
-Error vGenericStrToJSON(Value v, Writer w) {
-    char buf[256];
-    struct BufferedWriter bw = {
-        .buf = { buf, 0, sizeof(buf) },
-        .w = MkIface(EscapeWriter, &w),
-    };
-    return UNTIL_ERROR(
-        FPutLit("\"", w),
-        VFormat(v, F(), MkIface(BufferedWriter, &bw)),
-        BufferedWriter.Flush(&bw),
-        FPutLit("\"", w)
-    );
-}
-
 /*
  * ExValues
  */

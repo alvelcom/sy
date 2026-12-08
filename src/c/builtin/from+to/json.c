@@ -3,6 +3,7 @@
 
 #include "vm/command.h"
 #include "vm/linebuilder.h"
+#include "vm/sourcereader.h"
 
 Error fromSingleJSONRunStack(void *, VM *vm, i32 inLen) {
     assert(inLen == 1);
@@ -26,12 +27,8 @@ Error fromSingleJSONRunStack(void *, VM *vm, i32 inLen) {
     case VIStr:
     }
 
-    Value in = MTake(&vm->argstack.a[0]);
-    char scratch[256];
-    T2(Reader, Freer) ret = ValueToReader(in, sizeof(scratch), scratch);
-    defer { FREE(ret._2); };
-
-    T2(Value, Error) out = FastUnJSON(vm->zone, ret._1);
+    struct StrReader sr = { VStrRef(&vm->argstack.a[0].v) };
+    T2(Value, Error) out = FastUnJSON(vm->zone, MkIface(StrReader, &sr));
     if (out._2.tab) {
         VMArgsRestore(vm);
         VRelease(out._1);
@@ -70,36 +67,17 @@ END_IMPLEMENT
 static Error fromJSON(void *, VM *vm) {
     defer { VMArgsRestore(vm); }
 
+    struct SourceReader sr;
+    InitSourceReader(&sr, LOCAL(Bytes, 128), vm->in);
+    Reader r = MkIface(SourceReader, &sr);
+
     for (;;) {
-        Value v = ICALL(vm->in, Next);
-        Error err = AS(v, Error);
+        T2(Value, Error) ret = FastUnJSON(vm->zone, r);
+        Error err = ret._2;
         if (err.tab) {
             return ErrSkip(err, ErrEOF);
         }
-
-        Reader r = AS(v, Reader);
-        Freer f = {};
-        defer { FREE(f); }
-
-        char scratch[256];
-        if (!r.tab) {
-            auto ret = ValueToReader(v, sizeof(scratch), scratch);
-            r = ret._1;
-            f = ret._2;
-        }
-
-        for (;;) {
-            T2(Value, Error) ret = FastUnJSON(vm->zone, r);
-            err = ret._2;
-            if (err.tab) {
-                return ErrSkip(err, ErrEOF);
-            }
-            TRY(SinkPut(&vm->out, ret._1));
-        }
-
-        if (!err.tab) {
-            return err;
-        }
+        TRY(SinkPut(&vm->out, ret._1));
     }
 
     return NoError;

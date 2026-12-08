@@ -342,6 +342,20 @@ Error VStrFormat(Value in, struct Format fmt, Writer w) {
     return FPutLit("\"", w);
 }
 
+Error vGenericStrToJSON(Value v, Writer w) {
+    char buf[256];
+    struct BufferedWriter bw = {
+        .buf = { buf, 0, sizeof(buf) },
+        .w = MkIface(JSONEscapeWriter, &w),
+    };
+    return UNTIL_ERROR(
+        FPutLit("\"", w),
+        VFormat(v, F(), MkIface(BufferedWriter, &bw)),
+        BufferedWriter.Flush(&bw),
+        FPutLit("\"", w)
+    );
+}
+
 Error VIStrToJSON(register Value in, Writer w) {
     Bytes empty = SLICE_UNUSED(*w.self);
     bool needEscape = iStrJSONNeedEscape(in);
@@ -350,7 +364,7 @@ Error VIStrToJSON(register Value in, Writer w) {
         Value tmp = in;
         return UNTIL_ERROR(
             FPutLit("\"", w),
-            EscapeBytes(StrToBytes(vIStrRef(&tmp)), w),
+            JSONEscapeBytes(StrToBytes(vIStrRef(&tmp)), w),
             FPutLit("\"", w)
         );
     }
@@ -387,7 +401,7 @@ Error VStrToJSON(Value in, Writer w) {
 
     return UNTIL_ERROR(
         FPutLit("\"", w),
-        EscapeBytes(StrToBytes(s), w),
+        JSONEscapeBytes(StrToBytes(s), w),
         FPutLit("\"", w)
     );
 }
