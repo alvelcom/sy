@@ -695,7 +695,7 @@ static NodeExpr list(parser *p, bool isDecl) {
 
     CONSUME_ALL(p, LNewline, LIndent);
 
-    if (!isDecl && isCommand(p)) {
+    if (!isDecl && isCommand(p) && !lexemText(p, S("]"))) {
         NodeCmd cmd = command(p);
 
         ARENA_NEW(p->a, NodeListCmd, out) {
@@ -1550,6 +1550,7 @@ static NodeCmd execution(parser *p) {
     }
 
     if (words.len == 0) {
+        errorf(p, "empty command");
         return (NodeCmd){};
     }
 
