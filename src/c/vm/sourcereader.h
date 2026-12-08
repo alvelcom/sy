@@ -17,3 +17,4 @@ struct SourceReader {
 IMPLEMENT_PROTO(Reader, SourceReader, struct SourceReader);
 
 void InitSourceReader(struct SourceReader *sr, Bytes buf, Source src);
+void FinalizeSourceReader(struct SourceReader *sr);

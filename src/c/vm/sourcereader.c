@@ -12,6 +12,9 @@ void InitSourceReader(struct SourceReader *sr, Bytes buf, Source src) {
         .src = src,
     };
 }
+void FinalizeSourceReader(struct SourceReader *sr) {
+    MClean(&sr->current);
+}
 
 static void own(struct SourceReader *sr) {
     assert(sr->out.len < sr->buf.cap);

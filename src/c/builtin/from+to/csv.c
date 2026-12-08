@@ -6,6 +6,7 @@
 
 #include "vm/command.h"
 #include "vm/linebuilder.h"
+#include "vm/sourcereader.h"
 #include "vm/tablebuilder.h"
 #include "vm/type_error.h"
 
@@ -259,27 +260,15 @@ static Error fromRun(void *self, VM *vm) {
     }
     defer { VRelease(type); }
 
+    struct SourceReader sr;
+    InitSourceReader(&sr, LOCAL(Bytes, 128), vm->in);
+    defer { FinalizeSourceReader(&sr); }
+    Reader r = MkIface(SourceReader, &sr);
+
     for (;;) {
-        Value v = ICALL(vm->in, Next);
-        Error err = AS(v, Error);
+        Error err = fromCSV(vm->zone, type, r, &vm->out);
         if (err.tab) {
             return ErrSkip(err, ErrEOF);
-        }
-
-        Reader br = AS(v, Reader);
-        Freer f = {};
-        char scratch[256];
-        if (!br.tab) {
-            auto ret = ValueToReader(v, sizeof(scratch), scratch);
-            br = ret._1;
-            f = ret._2;
-        }
-
-        err = fromCSV(vm->zone, type, br, &vm->out);
-        err = ErrSkip(err, ErrEOF);
-        FREE(f);
-        if (err.tab) {
-            return err;
         }
     }
 

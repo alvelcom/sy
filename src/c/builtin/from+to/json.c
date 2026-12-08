@@ -69,6 +69,7 @@ static Error fromJSON(void *, VM *vm) {
 
     struct SourceReader sr;
     InitSourceReader(&sr, LOCAL(Bytes, 128), vm->in);
+    defer { FinalizeSourceReader(&sr); }
     Reader r = MkIface(SourceReader, &sr);
 
     for (;;) {
