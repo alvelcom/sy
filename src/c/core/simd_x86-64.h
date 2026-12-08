@@ -58,10 +58,20 @@ static u8x16 __attribute__((unused, no_sanitize("thread"))) u8x16LoadUnsafe(
     return _mm_loadu_si128((const __m128i *)p);
 }
 
+static always_inline u8x16 u8x16ShiftLeft(u8x16 src, i8 shiftBytes) {
+    static const ALIGN16 i8 shift_table[32] = {
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+         0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15,
+    };
+
+    u8x16 mask = _mm_loadu_si128((const __m128i*)(shift_table + 16 - shiftBytes));
+    return _mm_shuffle_epi8(src, mask);
+}
+
 static always_inline u8x16 u8x16ShiftRight(u8x16 src, i8 shiftBytes) {
     static const ALIGN16 i8 shift_table[32] = {
          0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
     };
 
     u8x16 mask = _mm_loadu_si128((const __m128i*)(shift_table + shiftBytes));

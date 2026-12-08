@@ -782,23 +782,32 @@ static always_inline Value MkStr(Zone *z, Str s) {
         return (Value){.tag = VTIStr};
     }
 
-    Value result = {.tag = VTIStr};
-    for (i8 i = 0; i < s.len; i++) {
-        result.istr.s[1 + i] = s.a[i];
+    // Strings are always 16-bytes aligned, hence strings with .len <= 15
+    // occupy one or two 16-byte chunks.
+
+    u8x16 v;
+    if (((intptr_t)s.a&0xF) + s.len > 16) {
+        // the string spans two 16-byte chunks, it's safe to load unaligned
+        v = u8x16LoadU(s.a);
+    } else {
+        // the string fits inside s single 16-byte chunk
+        v = u8x16Load((intptr_t)s.a &~ 0xF);
+        v = u8x16ShiftRight(v, ((intptr_t)s.a & 0xF));
     }
-    return result;
+    v = u8x16ShiftLeft(v, 1);
+    v = u8x16Set(v, VTIStr, 0);
+    v = u8x16And(v, u8x16LeftMask[s.len]);
+    return (Value){.simd = v};
+}
 
-    /*
-    // fast path for small strings
-#   pragma GCC diagnostic push
-#   pragma GCC diagnostic ignored "-Warray-bounds"
-    u8x16 v = u8x16LoadUnsafe(s.a - 1); // load 16 bytes unaligned shifted by 1
-#   pragma GCC diagnostic pop
-
+// MkStrFast loads `Str s` when s.len <= 15 bytes. The caller must ensure that
+// addresses [s.a, s.a+16) are safe to fetch.
+static always_inline Value MkStrFast(Str s) {
+    u8x16 v = u8x16LoadU(s.a);             // load 16 bytes unaligned
+    v = u8x16ShiftLeft(v, 1);              // create space for a header
     v = u8x16Set(v, VTIStr, 0);            // put header into 0-th byte
     v = u8x16And(v, u8x16LeftMask[s.len]); // keep header and string, zero everything else
     return (Value){.simd = v};
-    */
 }
 
 static always_inline isize VIStrLen(Value v) {

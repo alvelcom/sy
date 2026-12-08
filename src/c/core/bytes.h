@@ -59,9 +59,6 @@ static inline i8 Byte16IndexByte(Bytes haystack, u8 needle) {
 }
 
 // test if `child`'s addresses are inside `parent`
-static inline bool BytesInsideOf(Bytes parent, Bytes child) {
-    if (parent.a == NULL || parent.cap == 0 || child.a == NULL || child.len == 0) {
-        return false;
-    }
+static always_inline bool BytesInsideOf(Bytes parent, Bytes child) {
     return parent.a <= child.a && child.a + child.len <= parent.a + parent.cap;
 }

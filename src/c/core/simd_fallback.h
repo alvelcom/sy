@@ -73,6 +73,14 @@ static always_inline u8x16 u8x16Set(u8x16 v, u8 value, u8 n) {
     v.a[n] = value;
     return v;
 }
+
+static always_inline u8x16 u8x16ShiftLeft(u8x16 v, u8 n) {
+    u8x16 out = {};
+    for (i32 i = 0; i < 16 - n; i++) {
+        out.a[i + n] = v.a[i];
+    }
+    return out;
+}
 static always_inline u8x16 u8x16ShiftRight(u8x16 v, u8 n) {
     u8x16 out = {};
     for (i32 i = 0; i < 16 - n; i++) {

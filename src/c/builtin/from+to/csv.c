@@ -137,6 +137,7 @@ static Error __attribute__((noinline)) fromCSVInner(
     for (;;) {
         buf.len = 0;
         Bytes cell;
+        Bytes readerSpace = { r.self->a, 0, r.self->len };
 
         switch (ReaderPeekChar(r, &err)) {
         case 0: 
@@ -184,7 +185,15 @@ static Error __attribute__((noinline)) fromCSVInner(
             break;
         }
 
-        TBAppendStr(tb, BytesToStr(cell));
+        Bytes fetchRange = { cell.a, ValueSize };
+        if (cell.len <= IStrMaxLen && (
+            BytesInsideOf(readerSpace, fetchRange) || BytesInsideOf(buf, fetchRange)
+        )) {
+            TBAppend(tb, MkStrFast(BytesToStr(cell)));
+        } else {
+            TBAppendStr(tb, BytesToStr(cell));
+        }
+
         if (unlikely(err.tab)) {
             return err;
         }
