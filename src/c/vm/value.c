@@ -712,6 +712,8 @@ Value ExIterRListTake(Zone *z, ExValues ex, ExIter first, ExIter last) {
 // `src` might have any number of expansions, including zero.
 // `dst` must have at most one expansion.
 Error ExValuesAssign(Zone *z, ZEROED ExValues dst, CONSUME ExValues src) {
+    defer { MCleanAll(E2Ms(src)); }
+
     ExIter front = ExIterBegin(src);
     ExIter back = ExIterLast(src);
 
@@ -726,13 +728,11 @@ Error ExValuesAssign(Zone *z, ZEROED ExValues dst, CONSUME ExValues src) {
     isize dstLen = ExValuesLen(dst);
     isize srcLen = ExValuesLen(src);
     if (elipsis == INT32_MAX && dstLen < srcLen) {
-        MCleanAll(E2Ms(src));
         return Errorf(
             "exvalue", "too many values to assign (expected %zd, got %zd)",
             dstLen, srcLen
         );
     } else if (dstLen > srcLen) {
-        MCleanAll(E2Ms(src));
         return Errorf(
             "exvalue", "too few values to assign (expected %zd, got %zd)",
             dstLen, srcLen
@@ -748,7 +748,6 @@ Error ExValuesAssign(Zone *z, ZEROED ExValues dst, CONSUME ExValues src) {
         Value v = ExIterTake(src, front);
         Error err = AS(v, Error);
         if (err.tab) {
-            MCleanAll(E2Ms(src));
             MCleanAll(E2Ms(dst));
             return err;
         }
@@ -766,7 +765,6 @@ Error ExValuesAssign(Zone *z, ZEROED ExValues dst, CONSUME ExValues src) {
         Value v = ExIterTake(src, back);
         Error err = AS(v, Error);
         if (err.tab) {
-            MCleanAll(E2Ms(src));
             MCleanAll(E2Ms(dst));
             return err;
         }
@@ -779,7 +777,6 @@ Error ExValuesAssign(Zone *z, ZEROED ExValues dst, CONSUME ExValues src) {
         Value v = ExIterListTake(z, src, front, back);
         Error err = AS(v, Error);
         if (err.tab) {
-            MCleanAll(E2Ms(src));
             MCleanAll(E2Ms(dst));
             return err;
         }

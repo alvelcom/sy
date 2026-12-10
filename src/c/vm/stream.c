@@ -135,7 +135,7 @@ Error SinkPut(Sink *sink, CONSUME Value v) {
 }
 
 Error SinkPutBatch(Sink *sink, CONSUME Value batch) {
-    if (sink->imp.tab == &EmptySinkImp) {
+    if (sink->imp.tab == &EmptySinkImp || VLen(batch) == 0) {
         VRelease(batch);
         return NoError;
     }
@@ -143,7 +143,18 @@ Error SinkPutBatch(Sink *sink, CONSUME Value batch) {
     DirectWriter *dw = CAST(sink->imp, DirectWriterSinkImp);
     if (!dw) {
         TRY(SinkFlush(sink));
-        return ICALL(sink->imp, PutBatch, batch);
+        if (sink->imp.tab->PutBatch != NULL) {
+            return ICALL(sink->imp, PutBatch, batch);
+        }
+        defer { VRelease(batch); }
+        isize len = VLen(batch);
+        for (isize i = 0; i < len; i++) {
+            Value v = VIndexTake(batch, i);
+            Error err = AS(v, Error);
+            TRY(err);
+            TRY(ICALL(sink->imp, Put, v));
+        }
+        return NoError;
     } 
 
     struct BufferedWriter bw = { sink->pending, *dw };
