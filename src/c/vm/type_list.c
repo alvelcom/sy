@@ -259,6 +259,15 @@ i8 vGenericListCompare(Value a, Value b) {
     return CLAMP(la - lb, (isize)-1, (isize)+1);
 }
 
+Value vGenericListCmp(Zone *z, Value a, Value b) {
+    defer { VRelease(a); VRelease(b); }
+    return MkInt(vGenericListCompare(a, b));
+}
+
+Value vGenericListEq(Zone *z, Value a, Value b) {
+    return MkBool(vGenericListCompare(a, b) == 0);
+}
+
 Value ListCopy(Zone *z, Value in, u32 cap) {
     Stored *old = UnpackTightPtr(in.list.ptr);
     isize len = in.list.end - in.list.begin;

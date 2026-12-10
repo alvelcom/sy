@@ -26,6 +26,7 @@ enum ExprOperator : i32 {
     /* compare */
     OLtE,
     OGtE,
+    OCmp,
     OLt,
     OGt,
     OEq,

@@ -166,12 +166,6 @@ static COLD Value mkIntOverflowVal(i64 a, i64 b, const char *op) {
 /*
  * Ints
  */
-OP(ltInt,   Bool,  a._int.i <  b._int.i);
-OP(lteInt,  Bool,  a._int.i <= b._int.i);
-OP(gtInt,   Bool,  a._int.i >  b._int.i);
-OP(gteInt,  Bool,  a._int.i >= b._int.i);
-OP(eqInt,   Bool,  a._int.i == b._int.i);
-OP(neqInt,  Bool,  a._int.i != b._int.i);
 OP(idivInt, Int,   a._int.i /  b._int.i);
 OP(modInt,  Int,   a._int.i %  b._int.i);
 OP(divInt,  Float, (f64)a._int.i / (f64)b._int.i);
@@ -179,15 +173,11 @@ OP_INT_OVERFLOW(addInt, __builtin_add_overflow, "+");
 OP_INT_OVERFLOW(subInt, __builtin_sub_overflow, "-");
 OP_INT_OVERFLOW(mulInt, __builtin_mul_overflow, "*");
 
+i8 vIntCompare(Value a, Value b) { return CMP(a._int.i, b._int.i); }
+
 /*
  * Floats
  */
-OP(ltFloat,   Bool,  a._float.f <  b._float.f);
-OP(lteFloat,  Bool,  a._float.f <= b._float.f);
-OP(gtFloat,   Bool,  a._float.f >  b._float.f);
-OP(gteFloat,  Bool,  a._float.f >= b._float.f);
-OP(eqFloat,   Bool,  a._float.f == b._float.f);
-OP(neqFloat,  Bool,  a._float.f != b._float.f);
 OP(addFloat,  Float, a._float.f +  b._float.f);
 OP(subFloat,  Float, a._float.f -  b._float.f);
 OP(mulFloat,  Float, a._float.f *  b._float.f);
@@ -195,16 +185,14 @@ OP(divFloat,  Float, a._float.f /  b._float.f);
 OP(idivFloat, Float, trunc(a._float.f / b._float.f));
 OP(modFloat,  Float, fmod(a._float.f, b._float.f));
 
+i8 vFloatCompare(Value a, Value b) { return CMP(a._int.i, b._int.i); }
+
 static always_inline f64 int2float(Value v) {
     return v.type == VInt ? v._int.i : v._float.f;
 }
 
-OP(ltFloatCast,   Bool,  int2float(a) <  int2float(b));
-OP(lteFloatCast,  Bool,  int2float(a) <= int2float(b));
-OP(gtFloatCast,   Bool,  int2float(a) >  int2float(b));
-OP(gteFloatCast,  Bool,  int2float(a) >= int2float(b));
-OP(eqFloatCast,   Bool,  int2float(a) == int2float(b));
-OP(neqFloatCast,  Bool,  int2float(a) != int2float(b));
+Value cmpFloatCast(Zone *, Value a, Value b) { return MkInt(CMP(int2float(a), int2float(b))); }
+
 OP(addFloatCast,  Float, int2float(a) +  int2float(b));
 OP(subFloatCast,  Float, int2float(a) -  int2float(b));
 OP(mulFloatCast,  Float, int2float(a) *  int2float(b));
@@ -248,8 +236,6 @@ tooBig:
 /*
  * Bools
  */
-OP(eqBool,  Bool, a._bool.b == b._bool.b);
-OP(neqBool, Bool, a._bool.b != b._bool.b);
 OP(andBool, Bool, a._bool.b && b._bool.b);
 OP(orBool,  Bool, a._bool.b || b._bool.b);
 
@@ -259,6 +245,11 @@ static always_inline Tri v2Tri(Value v) {
 
 static always_inline Value tri2V(Tri t) {
     return t == 0 ? MkNull : MkBool(t & 0b01);
+}
+
+i8 vBoolCompare(Value a, Value b) { return CMP(v2Tri(a), v2Tri(b)); }
+Value vBoolCmp(Zone *z, Value CONSUME a, Value CONSUME b) {
+    return MkInt(vBoolCompare(a, b));
 }
 
 Value VBoolNullAnd(Zone *z, CONSUME Value a, CONSUME Value b) {

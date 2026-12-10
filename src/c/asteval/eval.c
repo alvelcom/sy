@@ -827,11 +827,11 @@ static Error forOverExpr(VM *vm, NodeFor *f, NodeExpr expr) {
     ValueTypeTab *tab = VTypeTab(v);
     if (f->vars[1].type == NNull && VTabHasIterate(tab)) {
         err = VIterate(v, MkFunc(ValueIterator, for1Iterate, &it));
-    } else if (f->vars[1].type != NNull && VTabHasIterate2(tab)) {
+    } else if (f->vars[1].type != NNull && VTabHasMkKVIterator(tab)) {
         err = VIterate2(v, MkFunc(KeyValueIterator, for2Iterate, &it));
     } else if (VTabHasIterate(tab)) {
         err = VIterate(v, MkFunc(ValueIterator, for1Iterate, &it));
-    } else if (VTabHasIterate2(tab)) {
+    } else if (VTabHasMkKVIterator(tab)) {
         err = VIterate2(v, MkFunc(KeyValueIterator, for2Iterate, &it));
     } else {
         defer { VRelease(v); }
@@ -1259,26 +1259,6 @@ static Value binaryGeneric(VM *vm, NodeBinary *binary) {
     if (cache->left != leftType && cache->right != rightType) {
         BinOperation op = LookupBinOperaton(binary->op, leftType, rightType);
         if (!op) {
-            switch (binary->op) {
-            case OLt: case OLtE:
-            case OGt: case OGtE:
-                if (leftType == rightType) {
-                    ValueTypeTab *tab = VTypeTabByID(leftType);
-                    if (VTabHasCompare(tab)) {
-                        defer { VRelease(left); VRelease(right); }
-                        i8 result = tab->Compare(left, right);
-                        switch (binary->op) {
-                        case OLt:  return MkBool(result < 0);
-                        case OLtE: return MkBool(result <= 0);
-                        case OGt:  return MkBool(result > 0);
-                        case OGtE: return MkBool(result >= 0);
-                        default:   Panicf("not reachable");
-                        }
-                    }
-                }
-            default:
-            }
-
             defer { VRelease(left); VRelease(right); }
             return PackIface(Errorf(
                 "binop",
@@ -1390,7 +1370,36 @@ static Value binary(VM *vm, NodeBinary *binary) {
             VEqual(left, right) ^ (binary->op == ONEq)
         );
     }
+    case OCmp:
+    case OLt: case OLtE:
+    case OGt: case OGtE: {
+        Value left = expression(vm, binary->left);
+        if (IS(left, Error)) {
+            return left;
+        }
+        defer { VRelease(left); }
 
+        Value right = expression(vm, binary->right);
+        if (IS(right, Error)) {
+            return right;
+        }
+        defer { VRelease(right); }
+
+        i8 result = VCompare(left, right);
+        if (binary->op != OCmp && (result == -2 || result == 2)) {
+            return enrichValue(vm, binary->base.range, PackIface(Errorf("cmp",
+                "types %s and %s can't be compared", VTypeName(left), VTypeName(right)
+            )));
+        }
+        switch (binary->op) {
+        case OCmp: return MkInt(result);
+        case OLt:  return MkBool(result < 0);
+        case OLtE: return MkBool(result <= 0);
+        case OGt:  return MkBool(result > 0);
+        case OGtE: return MkBool(result >= 0);
+        default:   Panicf("not reachable");
+        }
+    }
     case OIn: case ONIn: {
         Value element = expression(vm, binary->left);
         if (IS(element, Error)) {

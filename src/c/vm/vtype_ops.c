@@ -84,13 +84,7 @@ static OperationDefinition opList[] = {
     BIN_MUT(Div,  Int, Int, divInt),
     BIN_MUT(IDiv, Int, Int, idivInt),
     BIN_MUT(Mod,  Int, Int, modInt),
-    BIN(    Eq,   Int, Int, eqInt),
-    BIN(    NEq,  Int, Int, neqInt),
-    BIN(    Lt,   Int, Int, ltInt),
-    BIN(    LtE,  Int, Int, lteInt),
-    BIN(    Gt,   Int, Int, gtInt),
-    BIN(    GtE,  Int, Int, gteInt),
-    BIN( Power,   Int, Int, powerInt),
+    BIN(  Power,  Int, Int, powerInt),
 
     // VFloat
     BIN_MUT(Add,  Float, Float, addFloat),
@@ -99,13 +93,7 @@ static OperationDefinition opList[] = {
     BIN_MUT(Div,  Float, Float, divFloat),
     BIN_MUT(IDiv, Float, Float, idivFloat),
     BIN_MUT(Mod,  Float, Float, modFloat),
-    BIN(    Eq,   Float, Float, eqFloat),
-    BIN(    NEq,  Float, Float, neqFloat),
-    BIN(    Lt,   Float, Float, ltFloat),
-    BIN(    LtE,  Float, Float, lteFloat),
-    BIN(    Gt,   Float, Float, gtFloat),
-    BIN(    GtE,  Float, Float, gteFloat),
-    BIN( Power,   Float, Float, powerFloatCast),
+    BIN(  Power,  Float, Float, powerFloatCast),
 
     // VInt & VFloat
     BIN_MUT(Add,  Int, Float, addFloatCast),
@@ -114,12 +102,7 @@ static OperationDefinition opList[] = {
     BIN_MUT(Div,  Int, Float, divFloatCast),
     BIN_MUT(IDiv, Int, Float, idivFloatCast),
     BIN_MUT(Mod,  Int, Float, modFloatCast),
-    BIN(    Eq,   Int, Float, eqFloatCast),
-    BIN(    NEq,  Int, Float, neqFloatCast),
-    BIN(    Lt,   Int, Float, ltFloatCast),
-    BIN(    LtE,  Int, Float, lteFloatCast),
-    BIN(    Gt,   Int, Float, gtFloatCast),
-    BIN(    GtE,  Int, Float, gteFloatCast),
+    BIN(    Cmp,  Int, Float, cmpFloatCast),
     BIN( Power,   Int, Float, powerFloatCast),
 
     // VFloat & VInt
@@ -129,13 +112,8 @@ static OperationDefinition opList[] = {
     BIN_MUT(Div,  Float, Int, divFloatCast),
     BIN_MUT(IDiv, Float, Int, idivFloatCast),
     BIN_MUT(Mod,  Float, Int, modFloatCast),
-    BIN(    Eq,   Float, Int, eqFloatCast),
-    BIN(    NEq,  Float, Int, neqFloatCast),
-    BIN(    Lt,   Float, Int, ltFloatCast),
-    BIN(    LtE,  Float, Int, lteFloatCast),
-    BIN(    Gt,   Float, Int, gtFloatCast),
-    BIN(    GtE,  Float, Int, gteFloatCast),
-    BIN( Power,   Float, Int, powerFloatCast),
+    BIN(    Cmp,  Float, Int, cmpFloatCast),
+    BIN(  Power,  Float, Int, powerFloatCast),
 
     MUT(Add, Null, Int,   useRightMut),
     MUT(Add, Null, Float, useRightMut),
@@ -143,10 +121,11 @@ static OperationDefinition opList[] = {
     /*
      * Bool & NULL
      */
-    BIN(Eq,  Bool, Bool, eqBool),
-    BIN(NEq, Bool, Bool, neqBool),
     BIN(And, Bool, Bool, andBool),
     BIN(Or,  Bool, Bool, orBool),
+
+    BIN(Cmp, Bool, Null, vBoolCmp),
+    BIN(Cmp, Null, Bool, vBoolCmp),
 
     BIN(And, Bool, Null, VBoolNullAnd),
     BIN(And, Null, Bool, VBoolNullAnd),
@@ -158,14 +137,8 @@ static OperationDefinition opList[] = {
     /*
      * Strings
      */
-    BIN(Eq,  IStr, IStr, vIStrEq),
-    BIN(Eq,  IStr, Str,  VStrEq),
-    BIN(Eq,  Str,  IStr, VStrEq),
-    BIN(Eq,  Str,  Str,  VStrEq),
-    BIN(NEq, IStr, IStr, VStrNEq),
-    BIN(NEq, IStr, Str,  VStrNEq),
-    BIN(NEq, Str,  IStr, VStrNEq),
-    BIN(NEq, Str,  Str,  VStrNEq),
+    BIN(Cmp,  IStr, Str,  vStrCmp),
+    BIN(Cmp,  Str,  IStr, vStrCmp),
 
     BIN_MUT(Add, IStr, IStr, vStrAdd),
     BIN_MUT(Add,  Str, IStr, vStrAdd),
@@ -175,9 +148,6 @@ static OperationDefinition opList[] = {
     /*
      * Time & Duration
      */
-    BIN(Eq,  Time, Time, vTimeEq),
-    BIN(NEq, Time, Time, vTimeNEq),
-
     BIN_MUT(Add, Duration, Duration, vDurationAdd),
     BIN(Add, Duration, Time,     vTimeDurationAdd),
     BIN(Add, Time,     Duration, vTimeDurationAdd),
@@ -269,7 +239,6 @@ static OperationDefinition opList[] = {
     MUT(    Add, Null,      Record,     MapAddMut),
     MUT(    Add, Null,      Row,        MapAddMut),
     MUT(    Add, Null,      HashMap,    MapAddMut),
-
 };
 
 /*

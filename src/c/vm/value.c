@@ -298,27 +298,49 @@ bool VEqual(Value a, Value b) {
     }
 
     BinOperation bin = LookupBinOperaton(OEq, typeA, typeB);
-    if (bin) {
-        Value result = bin(NULL, a, b);
-        if (unlikely(VType(result) != VBool)) {
-            Panicf(
-                "custom binary operator '==' for type %q and %q returned %q, however %q is expected",
-                VTypeName(a), VTypeName(b), VTypeName(result), VTypeName(MkBool(true))
-            );
-        }
-        return result._bool.b;
+    if (!bin) {
+        return VCompare(a, b) == 0;
     }
 
-    return false;
+    Value result = bin(NULL, a, b);
+    if (unlikely(VType(result) != VBool)) {
+        Panicf(
+            "custom binary operator '==' for type %q and %q returned %q, however %q is expected",
+            VTypeName(a), VTypeName(b), VTypeName(result), VTypeName(MkBool(true))
+        );
+    }
+    return result._bool.b;
 }
 
+// VCompare for types with comparators:
+//     a < b => -1
+//     a = b =>  0
+//     a > b =>  1
+//
+// If types don't have comparators:
+//     VType(a) < VType(b) => -2
+//     VType(a) > VType(b) =>  2
+//
 i8 VCompare(Value a, Value b) {
-    i32 diff = (i32)VType(a) - (i32)VType(b);
-    if (diff != 0) {
-        return CLAMP(diff, -1, 1);
+    ValueType typeA = VType(a);
+    ValueType typeB = VType(b);
+    if (typeA == typeB) {
+        return VTypeTab(a)->Compare(a, b);
     }
 
-    return VTypeTab(a)->Compare(a, b);
+    BinOperation bin = LookupBinOperaton(OCmp, typeA, typeB);
+    if (!bin) {
+        return typeA < typeB ? -2 : 2;
+    }
+
+    Value result = bin(NULL, VBorrow(a), VBorrow(b));
+    if (VType(result) != VInt) {
+        Panicf(
+            "operator <> for types %q and %q returned %q, expected %q",
+            VTypeName(a), VTypeName(b), VTypeName(result), VTypeName(MkInt(0))
+        );
+    }
+    return CLAMP(result._int.i, (i64)-1, (i64)1);
 }
 
 i8 VCompareBy(struct VCompareBy *cmp, Value a, Value b) {

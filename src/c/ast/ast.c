@@ -39,6 +39,7 @@ static const OpDef exprOps[] = {
 
     [OLt]     = OP("<",      LSymbol, LNull,   "<",   "",   3),
     [OLtE]    = OP("<=",     LSymbol, LSymbol, "<",   "=",  3),
+    [OCmp]    = OP("<>",     LSymbol, LSymbol, "<",   ">",  3),
     [OGt]     = OP(">",      LSymbol, LNull,   ">",   "",   3),
     [OGtE]    = OP(">=",     LSymbol, LSymbol, ">",   "=",  3),
     [OEq]     = OP("==",     LSymbol, LSymbol, "=",   "=",  3),

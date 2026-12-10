@@ -50,7 +50,6 @@ fn pop $old {
 
 # private
 fn gather $type $name {
-
     $key := [$type, $name]
     if $key not in $graph {
         $graph[$key] = {

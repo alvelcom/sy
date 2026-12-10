@@ -244,7 +244,7 @@ static const ValueTypeTab valueTypes[] = {
         .Format = vBoolFormat,
         .Pretty = vBoolPretty,
         .ToJSON = vBoolToJSON,
-        .Compare = compareDefault,
+        .Compare = vBoolCompare,
     ),
 
     [VInt] = ValueTypeTabWithDefaults(
@@ -253,7 +253,7 @@ static const ValueTypeTab valueTypes[] = {
         .Format = vIntFormat,
         .Pretty = vIntPretty,
         .ToJSON = vIntToJSON,
-        .Compare = compareDefault,
+        .Compare = vIntCompare,
     ),
 
     [VFloat] = ValueTypeTabWithDefaults(
@@ -261,6 +261,7 @@ static const ValueTypeTab valueTypes[] = {
         .Format = vFloatFormat,
         .ToJSON = vFloatToJSON,
         .Pretty = vFloatPretty,
+        .Compare = vFloatCompare,
     ),
 
     [VIntRange] = ValueTypeTabWithDefaults(

@@ -60,6 +60,11 @@ i8 VStrCompare(Value a, Value b) {
     return StrCompare(VStrRef(&a), VStrRef(&b));
 }
 
+Value vStrCmp(Zone *z, Value CONSUME a, Value CONSUME b) {
+    defer { VRelease(a); VRelease(b); }
+    return MkInt(VStrCompare(a, b));
+}
+
 bool VStrEqual(Value a, Value b) {
     return VStrCompare(a, b) == 0;
 }
