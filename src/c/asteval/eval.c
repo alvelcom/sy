@@ -1195,9 +1195,7 @@ static Value quotedStr(VM *vm, NodeQuotedStr *s) {
     }
     if (s->parts.len == 1) {
         NodeExpr part = s->parts.a[0];
-        if (part.type != NStr) {
-            return expression(vm, s->parts.a[0]);
-        } else if (!part.str->escaped) {
+        if (part.type == NStr && !part.str->escaped) {
             return MkStr(vm->zone, part.str->str);
         }
     }
