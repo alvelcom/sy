@@ -204,30 +204,6 @@ Value vRowIndexInt(CONSUME Value v, isize idx) {
     return out;
 }
 
-Error vRowIterate2(CONSUME Value row, KeyValueIterator it) {
-    defer { VRelease(row); }
-
-    i32 width = (u32)row.ref.data >> 20;
-    i32 rowIdx = (u32)row.ref.data & 0x000F'FFFF;
-
-    Value typ = row.ref.ptr->a[0].v;
-    assert(VType(typ) == VRecordType);
-
-    Value (*access)(MemValue *) = VReadOnly(row) ? MBorrow : MTake;
-
-    for (i32 i = 0; i < width; i++) {
-        i32 pos = 1 + width*rowIdx + i;
-        Value k = MBorrow(&typ.ref.ptr->a[i]);
-        Value v = access(&row.ref.ptr->a[pos]);
-        Error err = ICALL(it, Iterate, k, v);
-        if (err.tab) {
-            return ErrEq(err, ErrStop) ? NoError : err;
-        }
-    }
-
-    return NoError;
-}
-
 Value vRowIndex(CONSUME Value v, Value key) {
     assert(VType(v) == VRow);
 
@@ -243,3 +219,57 @@ Value vRowIndex(CONSUME Value v, Value key) {
     return MkNull;
 }
 
+
+typedef union {
+    KVIteratorSpace space;
+    struct {
+        Value row;
+        i32   pos;
+    };
+} rowIterator;
+
+static bool rowItHasMore(void *self) {
+    rowIterator *it = self;
+    i32 width = (u32)it->row.ref.data >> 20;
+    return it->pos < width;
+}
+
+static Value2 rowItNext(void *self) {
+    rowIterator *it = self;
+    u32 data = (u32)it->row.ref.data;
+    i32 width = data >> 20;
+    i32 rowIdx = data & 0x000F'FFFF;
+
+    assert(it->pos < width);
+
+    Value typ = it->row.ref.ptr->a[0].v;
+    assert(VType(typ) == VRecordType);
+
+    Value (*access)(MemValue *) = VReadOnly(it->row) ? MBorrow : MTake;
+    i32 pos = it->pos;
+    i32 index = 1 + width*rowIdx + it->pos;
+    it->pos++;
+    return (Value2){
+        MBorrow(&typ.ref.ptr->a[pos]),
+        access(&it->row.ref.ptr->a[index]),
+    };
+}
+
+static void rowItFree(void *self) {
+    rowIterator *it = self;
+    VRelease(it->row);
+}
+
+IMPLEMENT_PROTO(KVIterator, rowKVIterator, rowIterator);
+IMPLEMENT_CUSTOM(KVIterator, rowKVIterator, rowIterator)
+    .HasMore = rowItHasMore,
+    .Next = rowItNext,
+    .Free = rowItFree,
+END_IMPLEMENT
+
+KVIterator vRowMkKVIterator(Value CONSUME row, KVIteratorSpace *space) {
+    rowIterator *it = (void *)space;
+    it->row = row;
+    it->pos = 0;
+    return MkIface(rowKVIterator, it);
+}

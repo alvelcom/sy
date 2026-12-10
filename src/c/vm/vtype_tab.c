@@ -39,7 +39,7 @@
         .IndexUpdate = indexUpdateTrap, \
         .Append = appendTrap,           \
         .Iterate = iterateTrap,         \
-        .Iterate2 = iterate2Trap,       \
+        .MkKVIterator = mkKVItTrap,     \
         __VA_ARGS__                     \
     }
 
@@ -81,9 +81,10 @@ static COLD Error prettyTrap(Value in, RichBlock b)               { vTabTrap(in,
 static COLD Error toJSONTrap(Value in, Writer w)                  { vTabTrap(in, S("ToJSON")); }
 static COLD isize lenTrap   (Value in)                            { vTabTrap(in, S("Len")); }
 
+static COLD KVIterator mkKVItTrap(Value CONSUME in, KVIteratorSpace *it) { vTabTrap(in, S("MkKVIterator")); }
+
 static COLD Value inTrap      (Value in, Value el)                    { return vTabValue(in, S("In")); }
 static COLD Error iterateTrap (Value CONSUME in, ValueIterator it)    { VRelease(in); return vTabError(in, S("Iterate")); }
-static COLD Error iterate2Trap(Value CONSUME in, KeyValueIterator it) { VRelease(in); return vTabError(in, S("Iterate2")); }
 static COLD Value sliceTrap(Value CONSUME in, Value begin, Value end) { VRelease(in); return vTabValue(in, S("Slice")); }
 static COLD Value indexTakeTrap(Value in, isize index)                { return vTabValue(in, S("IndexTake")); }
 static COLD MemValuePtr appendTrap(Zone *, MemValue *in, Error *err)  { *err = vTabError(in->v, S("Append")); return NULL; }
@@ -134,8 +135,8 @@ bool VTabHasIndexTake(const ValueTypeTab *tab) {
 bool VTabHasIterate(const ValueTypeTab *tab) {
     return tab && tab->Iterate != iterateTrap;
 }
-bool VTabHasIterate2(const ValueTypeTab *tab) {
-    return tab && tab->Iterate2 != iterate2Trap;
+bool VTabHasMkKVIterator(const ValueTypeTab *tab) {
+    return tab && tab->MkKVIterator != mkKVItTrap;
 }
 
 IMPLEMENT_PROTO(Freer, VHashMapFreer,    Stored);
@@ -152,7 +153,7 @@ static const ValueTypeTab valueTypes[] = {
         .Append = vNullAppend,
         .IndexUpdate = vOrderedMapIndexUpdate,
         .Iterate = vNullIterate,
-        .Iterate2 = vNullIterate2,
+        .MkKVIterator = vNullMkKVIterator,
     ),
 
     [VTIface] = ValueTypeTabWithDefaults(
@@ -325,8 +326,9 @@ static const ValueTypeTab valueTypes[] = {
         .Format = vGenericMapFormat,
         .ToJSON = vGenericMapToJSON,
         .Equal = vGenericMapEqual,
+        .Compare = vGenericMapCompare,
         .Pretty = vGenericMapPretty,
-        .Iterate2 = vRowIterate2,
+        .MkKVIterator = vRowMkKVIterator,
         .Index = vRowIndex,
     ),
 
@@ -337,8 +339,9 @@ static const ValueTypeTab valueTypes[] = {
         .Format = vGenericMapFormat,
         .ToJSON = vGenericMapToJSON,
         .Equal = vGenericMapEqual,
+        .Compare = vGenericMapCompare,
         .Pretty = vGenericMapPretty,
-        .Iterate2 = vOrderedMapIterate2,
+        .MkKVIterator = vOrderedMapMkKVIterator,
         .In = vOrderedMapIn,
         .Index = vOrderedMapIndex,
         .IndexUpdate = vOrderedMapIndexUpdate,
@@ -352,8 +355,9 @@ static const ValueTypeTab valueTypes[] = {
         .Format = vGenericMapFormat,
         .ToJSON = vGenericMapToJSON,
         .Equal = vGenericMapEqual,
+        .Compare = vGenericMapCompare,
         .Pretty = vGenericMapPretty,
-        .Iterate2 = VHashMapIterate2,
+        .MkKVIterator = vHashMapMkKVIterator,
         .In = vHashMapIn,
         .Index = VHashMapIndex,
         .IndexUpdate = VHashMapIndexUpdate,

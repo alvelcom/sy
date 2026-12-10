@@ -37,7 +37,7 @@ u128 vGenericMapHash(Value in, u128 chain) {
     chain = Hash64(VLen(in), chain);
     struct mapHasher hasher = { chain }; 
 
-    Error err = VTypeTab(in)->Iterate2(
+    Error err = VIterate2(
         VBorrow(in), MkFunc(KeyValueIterator, mapHasherIteratee, &hasher)
     );
     if (err.tab) {
@@ -73,7 +73,7 @@ Error vGenericMapToJSON(Value in, Writer w) {
     struct mapFormatter jsoner = { .w = w, .first = true };
     return UNTIL_ERROR(
         FPutLit("{", w),
-        VTypeTab(in)->Iterate2(VBorrow(in), MkFunc(KeyValueIterator, mapJSONer, &jsoner)),
+        VIterate2(VBorrow(in), MkFunc(KeyValueIterator, mapJSONer, &jsoner)),
         FPutLit("}", w)
     );
 }
@@ -127,7 +127,7 @@ Error vGenericMapFormat(Value in, struct Format fmt, Writer w) {
     struct mapFormatter formatter = { w, fmt, true };
     return UNTIL_ERROR(
         FPutLit("{ ", w),
-        VTypeTab(in)->Iterate2(VBorrow(in), MkFunc(KeyValueIterator, mapFormatter, &formatter)),
+        VIterate2(VBorrow(in), MkFunc(KeyValueIterator, mapFormatter, &formatter)),
         FPutLit(" }", w)
     );
 }
@@ -160,7 +160,7 @@ static Error mapPretty(void *self, Value CONSUME k, Value CONSUME v) {
 
 Error vGenericMapPretty(Value in, RichBlock b) {
     RichList list = ICALL(b, List, MAP_STYLE);
-    Error err = VTypeTab(in)->Iterate2(
+    Error err = VIterate2(
         VBorrow(in), MkFunc(KeyValueIterator, mapPretty, &list)
     );
     return ErrJoin(err, ICALL(b, EndList, list));
@@ -171,7 +171,7 @@ struct cmp {
     bool result;
 };
 
-static Error mapKeyCmp(void *self, Value k, Value v) {
+static Error mapKeyEq(void *self, Value k, Value v) {
     struct cmp *cmp = self;
     Value v2 = VTypeTab(cmp->other)->Index(cmp->other, k);
     if (!VEqual(v, v2)) {
@@ -190,9 +190,9 @@ bool vGenericMapEqual(Value a, Value b) {
         .other = VBorrow(b),
         .result = true,
     };
-    Error err = VIterate2(VBorrow(a), MkFunc(KeyValueIterator, mapKeyCmp, &cmp));
+    Error err = VIterate2(VBorrow(a), MkFunc(KeyValueIterator, mapKeyEq, &cmp));
     if (ErrSkip(err, ErrStop).tab) {
-        PANICF("VIterate2: %w", err);
+        PANICF("%w", err);
     }
     
     return cmp.result;
@@ -202,9 +202,32 @@ Value vGenericMapEq(Zone *, Value CONSUME a, Value CONSUME b) {
     defer { VRelease(a); VRelease(b); }
     return MkBool(vGenericMapEqual(a, b));
 }
-Value vGenericMapNEq(Zone *, Value CONSUME a, Value CONSUME b) {
+
+i8 vGenericMapCompare(Value a, Value b) {
+    KVIteratorSpace spaceA, spaceB;
+    KVIterator itA = VTypeTab(a)->MkKVIterator(VBorrow(a), &spaceA);
+    KVIterator itB = VTypeTab(b)->MkKVIterator(VBorrow(b), &spaceB);
+    defer { FREE(itA); FREE(itB); }
+
+    while (ICALL(itA, HasMore) && ICALL(itB, HasMore)) {
+        Value2 left = ICALL(itA, Next);
+        Value2 right = ICALL(itB, Next);
+        i8 cmp = VCompare(left._1, right._1);
+        if (cmp != 0) {
+            return cmp;
+        }
+        cmp = VCompare(left._2, right._2);
+        if (cmp != 0) {
+            return cmp;
+        }
+    }
+
+    return CMP((i8)ICALL(itA, HasMore), (i8)ICALL(itB, HasMore));
+}
+
+Value vGenericMapCmp(Zone *, Value CONSUME a, Value CONSUME b) {
     defer { VRelease(a); VRelease(b); }
-    return MkBool(!vGenericMapEqual(a, b));
+    return MkInt(vGenericMapCompare(a, b));
 }
 
 void MMapSet(Zone *z, MemValue *map, CONSUME Value key, CONSUME Value val) {
@@ -343,29 +366,61 @@ static void freeSHashMap(void *stored) {
     ZFree(stored);
 }
 
-static always_inline Error hashKVIterateBorrow(void *self, const MemValue *k, MemValue *v) {
-    KeyValueIterator *iter = self;
+/*
+ * HashMap Iterator (hmit)
+ */
 
-    return ICALL(*iter, Iterate, MBorrow((MemValue *)k), MBorrow(v));
+typedef union {
+    KVIteratorSpace space;
+    struct {
+        Value map;
+        usize spot;
+    };
+} hmit;
+
+static bool hmitHasMore(void *self) {
+    hmit *it = self;
+    return it->spot != 0;
 }
 
-static always_inline Error hashKVIterateTake(void *self, const MemValue *k, MemValue *v) {
-    KeyValueIterator *iter = self;
+static Value2 hmitNext(void *self) {
+    hmit *it = self;
 
-    return ICALL(*iter, Iterate, MTake((MemValue *)k), MTake(v));
+    assert(it->spot != 0);
+
+    struct SHashMap *s = (void *)it->map.ref.ptr;
+    HashMapMemValue2 hash = { &s->table, it->map.ref.data16[0] };
+
+    MemValue *k = HashMapMemValue2KeyFromSpot(hash, it->spot);
+    MemValue *v = HashMapMemValue2ValueFromSpot(hash, it->spot);
+    it->spot = HashMapMemValue2NextSpot(hash, it->spot);
+
+    return (Value2){ MBorrow(k), MBorrow(v) };
 }
 
-Error VHashMapIterate2(Value CONSUME in, KeyValueIterator it) {
-    defer { VRelease(in); }
+static void hmitFree(void *self) {
+    hmit *it = self;
+    VRelease(it->map);
+}
 
-    struct SHashMap *s = (void *)in.ref.ptr;    
-    HashMapMemValue2 hash = { &s->table, in.ref.data16[0] };
+IMPLEMENT_PROTO(KVIterator, HashMapKVIterator, hmit);
+IMPLEMENT_CUSTOM(KVIterator, HashMapKVIterator, hmit)
+    .HasMore = hmitHasMore,
+    .Next = hmitNext,
+    .Free = hmitFree,
+END_IMPLEMENT
 
-    if (VReadOnly(in)) {
-        return HashMapMemValue2ForEach(hash, hashKVIterateBorrow, &it);
-    } else {
-        return HashMapMemValue2ForEach(hash, hashKVIterateTake, &it);
+KVIterator vHashMapMkKVIterator(Value CONSUME v, KVIteratorSpace *space) {
+    struct SHashMap *s = (void *)v.ref.ptr;
+    if (s == NULL) {
+        return MkIface(EmptyKVIterator, (Empty *)NULL);
     }
+    HashMapMemValue2 hash = { &s->table, v.ref.data16[0] };
+
+    hmit *it = (void *)space;
+    it->map = v;
+    it->spot = HashMapMemValue2NextSpot(hash, 0);
+    return MkIface(HashMapKVIterator, it);
 }
 
 /*
@@ -526,27 +581,60 @@ static void freeSOrderedMap(void *stored) {
     ZFree(stored);
 }
 
-Error vOrderedMapIterate2(Value CONSUME in, KeyValueIterator it) {
-    defer { VRelease(in); }
 
-    struct SOrderedMap *s = (void *)in.ref.ptr;
-    if (s == NULL) {
-        return NoError;
+/*
+ * OrderedMapIterator (omit)
+ */
+typedef union {
+   KVIteratorSpace space;
+   struct {
+       Value map;
+       usize spot;
+   };
+} omit;
+
+static bool omitHasMore(void *self) {
+    omit *it = self;
+    return it->spot != 0;
+}
+
+static Value2 omitNext(void *self) {
+    omit *it = self;
+    assert(it->spot != 0);
+
+    struct SOrderedMap *s = (void *)it->map.ref.ptr;
+    orderedMap hash = { &s->table, it->map.ref.data16[0] };
+
+    MemValue *k = orderedMapKeyFromSpot(hash, it->spot);
+    orderedValue *ov = orderedMapValueFromSpot(hash, it->spot);
+    it->spot = ov->next;
+
+    return (Value2){ MBorrow(k), MBorrow(&ov->value) };
+}
+
+static void omitFree(void *self) {
+    omit *it = self;
+    VRelease(it->map);
+}
+
+IMPLEMENT_PROTO(KVIterator, orderedMapKVIterator, omit);
+IMPLEMENT_CUSTOM(KVIterator, orderedMapKVIterator, omit)
+    .HasMore = omitHasMore,
+    .Next    = omitNext,
+    .Free    = omitFree,
+END_IMPLEMENT
+
+KVIterator vOrderedMapMkKVIterator(Value CONSUME map, KVIteratorSpace *space) {
+    struct SOrderedMap *s = (void *)map.ref.ptr;
+    if (s == NULL || s->first == 0) {
+        VRelease(map);
+        return MkIface(EmptyKVIterator, (Empty *)NULL);
     }
-    orderedMap hash = { &s->table, in.ref.data16[0] };
 
-    for (usize spot = s->first; spot != 0; ) {
-        MemValue *k = orderedMapKeyFromSpot(hash, spot);
-        orderedValue *ov = orderedMapValueFromSpot(hash, spot);
-        
-        Error err = ICALL(it, Iterate, MBorrow(k), MBorrow(&ov->value));
-        if (err.tab) {
-            return ErrSkip(err, ErrStop);
-        }
-
-        spot = ov->next;
-    }
-    return NoError;
+    omit *it = (void *)space;
+    it->map = map;
+    it->spot = s->first;
+    return MkIface(orderedMapKVIterator, it);
 }
 
 /*

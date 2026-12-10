@@ -9,5 +9,5 @@
 /* type_table.c:161:NF */ extern Error vTableIterate (Value ref, ValueIterator it);
 /* type_table.c:180:NF */ extern isize vRowLen (Value v);
 /* type_table.c:184:NF */ extern Value vRowIndexInt (Value v, isize idx);
-/* type_table.c:207:NF */ extern Error vRowIterate2 (Value row, KeyValueIterator it);
-/* type_table.c:231:NF */ extern Value vRowIndex (Value v, Value key);
+/* type_table.c:207:NF */ extern Value vRowIndex (Value v, Value key);
+/* type_table.c:270:NF */ extern KVIterator vRowMkKVIterator (Value row, KVIteratorSpace *space);

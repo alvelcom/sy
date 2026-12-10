@@ -16,6 +16,7 @@
 
 TYPE_INFO_IFACE(ValueIterator);
 TYPE_INFO_IFACE(KeyValueIterator);
+TYPE_INFO_IFACE(KVIterator);
 
 Error ifaceFormat(Value in, struct Format f, Writer w) {
     Interface iface = UnpackIface(in);
@@ -417,9 +418,31 @@ Error VIterate(Value CONSUME in, ValueIterator it) {
     return VTypeTab(in)->Iterate(in, it);
 }
 
-Error VIterate2(Value CONSUME in, KeyValueIterator it) {
-    return VTypeTab(in)->Iterate2(in, it);
+Error VIterate2(Value CONSUME in, KeyValueIterator callback) {
+    ValueTypeTab *tab = VTypeTab(in);
+    if (!VTabHasMkKVIterator(tab)) {
+        return Errorf("iterate", "type %s can't be iterated with key and value", tab->name);
+    }
+
+    KVIteratorSpace space;
+    KVIterator it = tab->MkKVIterator(in, &space);
+    defer { FREE(it); }
+    while (ICALL(it, HasMore)) {
+        Value2 kv = ICALL(it, Next);
+        Error err = ICALL(callback, Iterate, kv._1, kv._2);
+        if (err.tab) {
+            return ErrSkip(err, ErrStop);
+        }
+    }
+    return NoError;
 }
+
+static bool emptyKVItHasMore(void *self) { return false; }
+static Value2 emptyKVItNext (void *self) { Panicf("null iterator has no next"); }
+IMPLEMENT_CUSTOM(KVIterator, EmptyKVIterator, Empty)
+    .HasMore = emptyKVItHasMore,
+    .Next    = emptyKVItNext,
+END_IMPLEMENT
 
 /*
  * VNull
@@ -441,12 +464,11 @@ MemValuePtr vNullAppend(Zone *z, MemValue *in, Error *err) {
     return VIndexUpdate(z, in, MkInt(0), err);
 }
 
-
 Error vNullIterate(Value CONSUME ref, ValueIterator it) {
     return NoError;
 }
-Error vNullIterate2(Value CONSUME ref, KeyValueIterator it) {
-    return NoError;
+KVIterator vNullMkKVIterator(Value in, KVIteratorSpace *space) {
+    return MkIface(EmptyKVIterator, (Empty *)NULL);
 }
 
 u128 vGenericFormatHash(Value v, u128 chain) {

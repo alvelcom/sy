@@ -294,6 +294,24 @@ static MAYBE_UNUSED VALUE *HashMap(ValueFromSpot)(NAME map, usize spot) {
     return &map.table->buckets[spot >> 5].value[(spot >> 1) & 0xF];
 }
 
+static MAYBE_UNUSED usize HashMap(NextSpot)(NAME map, usize spot) {
+    isize buckets = (isize)1 << map.sizeExp;
+    usize bucketID = spot >> 5;
+    if (spot != 0) {
+        spot = ((spot >> 1) & 0xF) + 1;
+    }
+    for (; bucketID < buckets; bucketID++) {
+        HashMap(Bucket) *bucket = &map.table->buckets[bucketID];
+        for (; spot < 16; spot++) {
+            if (bucket->control[spot] > 1) {
+                return (bucketID << 5) | (spot << 1) | 1;
+            }
+        }
+        spot = 0;
+    }
+    return 0;
+}
+
 static always_inline Error HashMap(ForEach)(
     NAME map, 
     Error it(void *self, const KEY *k, VALUE *v),

@@ -412,10 +412,20 @@ INTERFACE(ValueIterator)
     // Iterate returns ErrStop, if it wants to stop iteration
     Error (*Iterate)(void *self, Value CONSUME v);
 END_INTERFACE
-
 INTERFACE(KeyValueIterator)
-    Error (*Iterate)(void *self, Value CONSUME key, Value CONSUME value);
+    Error (*Iterate)(void *self, Value CONSUME k, Value CONSUME v);
 END_INTERFACE
+
+typedef struct ALIGN16 {
+    u8 reserved[32];
+} KVIteratorSpace;
+
+INTERFACE(KVIterator)
+    bool   (*HasMore)(void *self);
+    Value2 (*Next   )(void *self);
+    void   (*Free   )(void *self);
+END_INTERFACE
+IMPLEMENT_PROTO(KVIterator, EmptyKVIterator, Empty);
 
 typedef struct Zone Zone;
 
@@ -433,7 +443,7 @@ typedef struct ValueTypeTab {
     isize (*Len)(Value in); // for lists and maps
     Value (*In) (Value in, Value el);
     Error (*Iterate) (Value CONSUME in, ValueIterator it);
-    Error (*Iterate2)(Value CONSUME in, KeyValueIterator it);
+    KVIterator (*MkKVIterator)(Value CONSUME in, KVIteratorSpace *space);
 
     Value (*IndexTake)(Value in, isize index); // for batching
 
@@ -500,7 +510,7 @@ bool VTabHasIndexTake(const ValueTypeTab *tab);
 bool VTabHasEqual(const ValueTypeTab *tab);
 bool VTabHasCompare(const ValueTypeTab *tab);
 bool VTabHasIterate(const ValueTypeTab *tab);
-bool VTabHasIterate2(const ValueTypeTab *tab);
+bool VTabHasMkKVIterator(const ValueTypeTab *tab);
 
 #define MkNull     ((Value){})
 #define MkBool(v)  ((Value){ ._bool  = {{ .tag = VTPlain, .type = VBool },  .b = (v) }})
