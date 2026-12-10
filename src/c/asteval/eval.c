@@ -24,13 +24,6 @@
 #include "vm/type_error.h"
 #include "vm/vtype_ops.h"
 
-typedef struct {
-    ValueType left, right;
-    BinOperation op;
-} BinaryOpCache;
-TYPE_INFO_PROTO(BinaryOpCache);
-TYPE_INFO(BinaryOpCache);
-
 static Value expression(VM *vm, NodeExpr expr);
 static Error match(VM *vm, NodeExpr expr, CONSUME Value v);
 static Error selUpdate(
@@ -1236,43 +1229,23 @@ static Value binaryGeneric(VM *vm, NodeBinary *binary) {
     if (IS(left, Error)) {
         return left;
     }
-    ValueType leftType = VType(left);
-
     Value right = expression(vm, binary->right);
     if (IS(right, Error)) {
         return right;
     }
-    ValueType rightType = VType(right);
 
-    if (unlikely(!binary->base.interp.tab)) {
-        ARENA_NEW(vm->global->codeArena, BinaryOpCache, cache) {
-            .left = -1,
-            .right = -1,
-        };
-        binary->base.interp = MkSIface(BinaryOpCacheTI, cache);
+    BinOperation op = LookupBinOperaton(binary->op, VType(left), VType(right));
+    if (!op) {
+        defer { VRelease(left); VRelease(right); }
+        return PackIface(Errorf(
+            "operator",
+            "Operator %s is not defined for types %s and %s",
+            IDX(ExprOps, binary->op).text,
+            VTypeName(left), VTypeName(right)
+        ));
     }
 
-    BinaryOpCache *cache = MUST_CAST(binary->base.interp, BinaryOpCacheTI);
-
-    if (cache->left != leftType && cache->right != rightType) {
-        BinOperation op = LookupBinOperaton(binary->op, leftType, rightType);
-        if (!op) {
-            defer { VRelease(left); VRelease(right); }
-            return PackIface(Errorf(
-                "binop",
-                "Operator %q is not defined for types %q and %q",
-                IDX(ExprOps, binary->op).text,
-                VTypeName(left), VTypeName(right)
-            ));
-        }
-
-        cache->left = leftType;
-        cache->right = rightType;
-        cache->op = op;
-    }
-
-    // TODO: not thread safe
-    return cache->op(vm->zone, left, right);
+    return op(vm->zone, left, right);
 }
 
 static Value binary(VM *vm, NodeBinary *binary) {
@@ -1412,7 +1385,8 @@ static Value binary(VM *vm, NodeBinary *binary) {
         defer { VRelease(container); }
 
         Value out = VTypeTab(container)->In(container, element);
-        if (VType(out) == VBool && binary->op == ONIn) {
+        if (binary->op == ONIn) {
+            assert(VType(out) == VBool);
             out._bool.b = !out._bool.b;
         }
         return enrichValue(
