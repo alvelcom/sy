@@ -29,6 +29,9 @@ Value colonCSV(Zone *z, CONSUME Value in) {
     for (;;) {
         char c = ReaderPeekChar(r, &err);
         if (err.tab) {
+            if (ErrEq(err, ErrEOF)) {
+                APPEND(out, MkEmptyStr);
+            }
             break;
         }
         buf.len = 0;
@@ -56,7 +59,7 @@ Value colonCSV(Zone *z, CONSUME Value in) {
                         break;
                     }
                 }
-                if ('"' != r.self->a[0]) {
+                if (r.self->len == 0 || '"' != r.self->a[0]) {
                     // it's not a quote, end of this cell
                     break;
                 }
@@ -105,6 +108,7 @@ Value colonCSV(Zone *z, CONSUME Value in) {
         ZFreeAny(out.a);
         return PackIface(err);
     }
+    FREE(err);
     return MkListFromValues(out);
 }
 
@@ -288,6 +292,20 @@ IMPLEMENT_CUSTOM(Cmd, FromCSVCmd, Empty)
     .Run = fromRun,
 END_IMPLEMENT
 
+static Error escapeQuoteWrite(void *self, Bytes data, isize *written) {
+    Writer *w = self;
+    while (data.len > 0) {
+        isize j = StrIndexByte(BytesToStr(data), '"');
+        if (j == -1) {
+            return ICALL(*w, Write, data);
+        }
+        TRY(ICALL(*w, Write, SUBSLICE(data, 0, j + 1)));
+        TRY(ICALL(*w, Write, B("\"")));
+        data = SHIFT(data, j + 1);
+    }
+    return NoError;
+}
+
 struct csvFormatter {
     Writer w;
     bool notFirst;
@@ -304,7 +322,13 @@ static Error csvIterate(void *self, CONSUME Value v) {
     }
 
     defer { VRelease(v); }
-    TRY(VStrRawWrite(v, w));
+    struct BufferedWriter bufWriter = {
+        .buf = LOCAL(Bytes, 64),
+        .w = MkFunc(DirectWriter, escapeQuoteWrite, &w),
+    };
+    Writer wEscaped = MkIface(BufferedWriter, &bufWriter);
+    TRY(VStrRawWrite(v, wEscaped));
+    TRY(ICALL(wEscaped, Flush));
     TRY(FPutLit("\"", w));
     return NoError;
 }
@@ -337,24 +361,9 @@ IMPLEMENT_CUSTOM(Cmd, ToSingleCSVCmd, Empty)
     .RunStack = toSingleRunStack,
 END_IMPLEMENT
 
-static Error escapeQuoteWrite(void *self, Bytes data, isize *written) {
-    Writer *w = self;
-    for (isize i = 0; i < data.len; ) {
-        isize j = StrIndexByte(BytesToStr(data), '"');
-        if (j == -1) {
-            return ICALL(*w, Write, SUBSLICE(data, i, data.len));
-        }
-        TRY(ICALL(*w, Write, SUBSLICE(data, i, j+1)));
-        TRY(ICALL(*w, Write, B("\"")));
-        i = j + 1;
-    }
-    return NoError;
-}
-
 static Error printHdr(Values columns, Writer w) {
-    char buf[64];
     struct BufferedWriter bufWriter = {
-        .buf = { buf, 0, sizeof(buf) },
+        .buf = LOCAL(Bytes, 64),
         .w = MkFunc(DirectWriter, escapeQuoteWrite, &w),
     };
     Writer wEscaped = MkIface(BufferedWriter, &bufWriter);
