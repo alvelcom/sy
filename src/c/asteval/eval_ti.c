@@ -6,8 +6,7 @@
 #include "core/reflection.h"
 
 TYPE_INFO_FIELDS(SelCache)
-    TIFIELD(SelCache, indexes, &i32sTI),
-    TIFIELD(SelCache, colons,  &i32sTI),
+    TIFIELD(SelCache, preEvaluate, &i32sTI),
 END_TYPE_INFO_FIELDS
 
 TYPE_INFO(CmdRunner);

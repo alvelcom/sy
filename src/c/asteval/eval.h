@@ -8,8 +8,9 @@
 #include "vm/command.h"
 
 typedef struct {
-    i32s indexes; // positions of NodeIndex
-    i32s colons;  // positions of NodeColon
+    // positions of NodeIndex, NodeSlice, NodePath, so that they can be
+    // precomputed before taking variable lock
+    i32s preEvaluate;
 } SelCache;
 TYPE_INFO_PROTO(SelCache);
 

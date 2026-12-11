@@ -401,15 +401,22 @@ static const ValueTypeTab valueTypes[] = {
         .ToJSON = vGenericStrToJSON,
     ),
 
-    [VFieldAccessor] = ValueTypeTabWithDefaults(
-        .name = S("FieldAccessor"),
+    [VIndexIntAccessor] = ValueTypeTabWithDefaults(
+        .name = S("IndexIntAccessor"),
         .Format = vAccessorFormat,
         .Pretty = vAccessorPretty,
         .ToJSON = vGenericStrToJSON,
     ),
 
-    [VIndexIntAccessor] = ValueTypeTabWithDefaults(
-        .name = S("IndexIntAccessor"),
+    [VSliceAccessor] = ValueTypeTabWithDefaults(
+        .name = S("SliceAccessor"),
+        .Format = vAccessorFormat,
+        .Pretty = vAccessorPretty,
+        .ToJSON = vGenericStrToJSON,
+    ),
+
+    [VFieldAccessor] = ValueTypeTabWithDefaults(
+        .name = S("FieldAccessor"),
         .Format = vAccessorFormat,
         .Pretty = vAccessorPretty,
         .ToJSON = vGenericStrToJSON,

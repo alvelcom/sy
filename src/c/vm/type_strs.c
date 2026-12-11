@@ -462,10 +462,39 @@ Error VStrRawWrite(Value in, Writer w) {
     return VTypeTab(in)->Format(in, F(), w);
 }
 
+Value MkSmallStr(Zone *z, ValueType type, Str s) {
+    if (s.len <= 12) {
+        Value out = {
+            .tag = VTPlain,
+            .type = type,
+        };
+        memcpy(&out.data8[4], s.a, s.len);
+        return out;
+    }
+
+    Bytes b = ZBytes(z, s.len);
+    FixedBytesWrite(&b, StrToBytes(s));
+    Stored *out = (void *)b.a;
+    *out = (Stored){
+        .refCounter = 1,
+        .size = b.cap/ValueSize - 1,
+    };
+    return (Value){ .ref = {
+        .hdr = VTNormalHdr(type),
+        .data = s.len,
+        .ptr = out,
+    }};
+}
+
 Str VSmallStrRef(Value *v) {
-    u32 mask = u8x16EqualMask(v->simd, u8x16Zero());
-    u32 len = __builtin_ctz((mask >> 4) | (1 << 12));
-    return (Str){ (void *)&v->data8[4], len };
+    if (v->tag == VTPlain) {
+        u32 mask = u8x16EqualMask(v->simd, u8x16Zero());
+        u32 len = __builtin_ctz((mask >> 4) | (1 << 12));
+        return (Str){ (void *)&v->data8[4], len };
+    } else {
+        Stored *s = VStored(*v);
+        return (Str){ (void *)&s->a[0], v->ref.data };
+    }
 }
 
 Error VTermWrite(Value in, Writer w) {

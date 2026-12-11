@@ -6,6 +6,7 @@
 
 #include "vm/alloc.h"
 #include "vm/command.h"
+#include "vm/type_strs_proto.h"
 #include "vm/value.h"
 
 /*
@@ -96,19 +97,14 @@ Value FmtCmdToReFormatAccessor(FmtCmd fmt) {
     }}));
 }
 
+FmtCmd FormatAccessorToFmtCmd(Value v) {
+    assert(VType(v) == VFormatAccessor || VType(v) == VReFormatAccessor);
+    return MkIface(StoredFmtCmd, (Stored *)v.ref.ptr);
+}
+
 /*
  * All Other Accessors
  */
-Value mkAccessorStr(Zone *z, ValueType type, Str s) { 
-    assert(s.len <= 12);
-    Value out = {
-        .tag = VTPlain,
-        .type = type,
-    };
-    memcpy(&out.data8[4], s.a, s.len);
-    return out;
-}
-
 Value MkIdentityAccessor() {
     return (Value){.tag = VTPlain, .type = VAccessor };
 }
@@ -116,7 +112,17 @@ Value MkIndexIntAccessor(isize idx) {
     return (Value){._int = {{ .tag = VTPlain, .type = VIndexIntAccessor}, .i = idx }};
 }
 Value MkFieldAccessor(Zone *z, Str key){
-    return mkAccessorStr(z, VFieldAccessor, key);
+    return MkSmallStr(z, VFieldAccessor, key);
+}
+
+Value MkSliceAccessor(Zone *z, Value CONSUME begin, Value CONSUME end) {
+    Stored *s = ZAlloc(z, VSliceAccessor, 2);
+    MSet(&s->a[0], begin);
+    MSet(&s->a[1], end);
+    return (Value){.ref = {
+        .hdr = VTNormalHdr(VSliceAccessor),
+        .ptr = s
+    }};
 }
 
 Value MkAccessorFromValues(Values in) {
@@ -136,7 +142,7 @@ Value MkAccessorFromValues(Values in) {
         .refsEnd = in.len - 1,
     };
     return (Value){.ref = {
-        .hdr = VTPlainHdr(VAccessor),
+        .hdr = VTNormalHdr(VAccessor),
         .data = in.len - 1,
         .ptr = arr,
     }};
@@ -148,6 +154,10 @@ Value VFollow(VM *vm, CONSUME Value in, CONSUME Value path) {
     switch (VType(path)) {
     case VIndexIntAccessor:
         return VIndexInt(in, ISIZE(path._int.i));
+    case VSliceAccessor: {
+        Stored *s = VStored(path);
+        return VTypeTab(in)->Slice(in, s->a[0].v, s->a[1].v);
+    }
     case VFieldAccessor: {
         Value name = MkStr(vm->zone, VSmallStrRef(&path));
         defer { VRelease(name); }
@@ -235,6 +245,22 @@ static Error pretty(Value v, RichBlock b) {
 
     case VIndexIntAccessor: 
         return RichPrint(b, NO_BREAK, "[", NUM_STYLE, v._int.i, "]");
+
+    case VSliceAccessor: {
+        Stored *s = VStored(v);
+        Value begin = s->a[0].v;
+        Value end = s->a[1].v;
+        TRY(RichPrint(b, NO_BREAK, "["));
+        if (VType(begin) != VNull) {
+            TRY(VTypeTab(begin)->Pretty(begin, b));
+        }
+        TRY(RichPrint(b, ".."));
+        if (VType(end) != VNull) {
+            TRY(VTypeTab(end)->Pretty(end, b));
+        }
+        TRY(RichPrint(b, "]"));
+        return NoError;
+    }
 
     case VFormatAccessor:
     case VReFormatAccessor:

@@ -889,28 +889,31 @@ static void selector(
     for (i32 i = 0; i < sel->sels.len; i++) {
         NodeWalkContinue(sel->sels.a[i]._node, stack, pass1Usage, ctx);
     }
-    if (!sel->base.interp.tab) {
-        ARENA_NEW(ctx->arena, SelCache, cache) {};
-        for (i32 i = 0; i < sel->sels.len; i++) {
-            NodeSelector s = sel->sels.a[i];
-            if (s.type == NIndex) {
-                APPEND_ARENA(ctx->arena, cache->indexes, i);
-            } else if (s.type == NSlice) {
-                APPEND_ARENA(ctx->arena, cache->indexes, i);
-                APPEND_ARENA(ctx->arena, cache->indexes, i);
-            } else if (s.type == NColon) {
-                APPEND_ARENA(ctx->arena, cache->colons, i);
-            } else if (s.type == NAppend) {
-                if (i + 1 != sel->sels.len) {
-                    errorf(
-                        ctx, s.append->base.range,
-                        "Append '[]' should be the last operator in the accessor"
-                    );
-                }
+    if (sel->base.interp.tab) {
+        // already done
+        return;
+    }
+
+    ARENA_NEW(ctx->arena, SelCache, cache) {};
+    for (i32 i = 0; i < sel->sels.len; i++) {
+        NodeSelector s = sel->sels.a[i];
+        if (s.type == NIndex) {
+            APPEND_ARENA(ctx->arena, cache->preEvaluate, i);
+        } else if (s.type == NSlice) {
+            APPEND_ARENA(ctx->arena, cache->preEvaluate, i);
+            APPEND_ARENA(ctx->arena, cache->preEvaluate, i);
+        } else if (s.type == NPathSel) {
+            APPEND_ARENA(ctx->arena, cache->preEvaluate, i);
+        } else if (s.type == NAppend) {
+            if (i + 1 != sel->sels.len) {
+                errorf(
+                    ctx, s.append->base.range,
+                    "Append '[]' should be the last operator in the accessor"
+                );
             }
         }
-        sel->base.interp = MkSIface(SelCacheTI, cache);
     }
+    sel->base.interp = MkSIface(SelCacheTI, cache);
 }
 
 static bool pass1Usage(void *arg, Node n, Nodes stack) {

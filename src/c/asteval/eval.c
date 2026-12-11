@@ -1514,6 +1514,17 @@ static Error pathWalk(VM *vm, NodeSel *sel, Values *prep) {
             break;
         }
 
+        case NSlice: {
+            Value begin = s.slice->begin.type ? expression(vm, s.slice->begin) : MkNull;
+            Error err = AS(begin, Error);
+            TRY(err);
+            Value end = s.slice->end.type ? expression(vm, s.slice->end) : MkNull;
+            err = AS(end, Error);
+            TRY(err);
+            cur = MkSliceAccessor(vm->zone, begin, end);
+            break;
+        }
+
         case NColon: {
             FmtCmd fmt = AS(s.base->interp, FmtCmd);
             assert(fmt.tab);
@@ -1827,21 +1838,164 @@ static Value selRead(VM *vm, NodeSel *sel) {
     return value;
 }
 
+/*
+ * selUpdate mini stack machine
+ */
+enum {
+    // operations have the following parameters passed over vm->argstack
+    SEL_AT,    // SourceRange, MemValue* for result, FmtCmd, Value for input
+    SEL_COLON, // SourceRange, MemValue* for result, FmtCmd, Value for input
+    SEL_SLICE, // SourceRange, MemValue* for result, begin, end, Value for input
+
+    SEL_MEMVALUE,
+};
+
+static MemValue *selUpdateSlice(
+    VM *vm, SourceRange range, Error *err,
+    MemValue *cur, Value CONSUME begin, Value CONSUME end
+) {
+    Value save  = VTypeTab(cur->v)->Slice(
+        MBorrow(cur), begin, end
+    );
+    *err = AS(save, Error);
+    if (err->tab) {
+        VRelease(begin);
+        VRelease(end);
+        return cur;
+    }
+    VMArgsPush(vm, save);
+    VMArgsPush(vm, end);
+    VMArgsPush(vm, begin);
+    VMArgsPush(vm, (Value){.staticPtr = {
+        .hdr = VTPlainHdr(VSavedSelector),
+        .data = SEL_MEMVALUE,
+        .ptr = cur,
+    }});
+    VMArgsPush(vm, (Value){.sourceRange = {
+        .hdr = VTPlainHdr(VSavedSelector),
+        .data = SEL_SLICE,
+        .range = range,
+    }});
+    return &REV(vm->argstack, 4);
+}
+
+static MemValue *selUpdateColon(
+    VM *vm, SourceRange range, Error *err, MemValue *cur, FmtCmd fmt
+) {
+    Value save = vCallStack1(
+        vm, range, fmt.tab->From, fmt.self, MTake(cur)
+    );
+    *err = AS(save, Error);
+    if (err->tab) {
+        return cur;
+    }
+    VMArgsPush(vm, save);
+    VMArgsPush(vm, PackIface(fmt));
+    VMArgsPush(vm, (Value){.staticPtr = {
+        .hdr = VTPlainHdr(VSavedSelector),
+        .data = SEL_MEMVALUE,
+        .ptr = cur,
+    }});
+    VMArgsPush(vm, (Value){.sourceRange = {
+        .hdr = VTPlainHdr(VSavedSelector),
+        .data = SEL_AT,
+        .range = range,
+    }});
+    return &REV(vm->argstack, 3);
+}
+
+static MemValue *selUpdateAt(
+    VM *vm, SourceRange range, Error *err, MemValue *cur, FmtCmd fmt
+) {
+    Value save = vCallStack1(
+        vm, range, fmt.tab->To, fmt.self, MTake(cur)
+    );
+    *err = AS(save, Error);
+    if (err->tab) {
+        return cur;
+    }
+    VMArgsPush(vm, save);
+    VMArgsPush(vm, PackIface(fmt));
+    VMArgsPush(vm, (Value){.staticPtr = {
+        .hdr = VTPlainHdr(VSavedSelector),
+        .data = SEL_MEMVALUE,
+        .ptr = cur,
+    }});
+    VMArgsPush(vm, (Value){.sourceRange = {
+        .hdr = VTPlainHdr(VSavedSelector),
+        .data = SEL_COLON,
+        .range = range,
+    }});
+    return &REV(vm->argstack, 3);
+}
+
+static MemValue *selUpdatePath(
+    VM *vm, SourceRange range, Error *err, MemValue *cur, Value CONSUME path
+) {
+    defer { VRelease(path); }
+    
+    switch (VType(path)) {
+    case VIndexIntAccessor: {
+        isize index = ISIZE(path._int.i);
+        return VIndexUpdate(vm->zone, cur, MkInt(index), err);
+    }
+    case VFieldAccessor: {
+        Value name = MkStr(vm->zone, VSmallStrRef(&path));
+        return VIndexUpdate(vm->zone, cur, name, err);
+    }
+    case VSliceAccessor: {
+        Stored *s = VStored(path);
+        Value begin = MBorrow(&s->a[0]);
+        Value end = MBorrow(&s->a[1]);
+        return selUpdateSlice(vm, range, err, cur, begin, end);
+    }
+    case VFormatAccessor: {
+        FmtCmd fmt = FormatAccessorToFmtCmd(path);
+        if (!fmt.tab) {
+            *err = Errorf("selector", "bad :fmt accessor");
+            return NULL;
+        }
+        return selUpdateColon(vm, range, err, cur, fmt);
+    }
+    case VReFormatAccessor: {
+        FmtCmd fmt = FormatAccessorToFmtCmd(path);
+        if (!fmt.tab) {
+            *err = Errorf("selector", "bad @fmt accessor");
+            return NULL;
+        }
+        return selUpdateAt(vm, range, err, cur, fmt);
+    }
+    case VAccessor: {
+        if (path.tag == VTPlain) {
+            return cur;
+        }
+        Stored *s = path.ref.ptr;
+        for (i32 i = 0; i < path.ref.data; i++) {
+            cur = selUpdatePath(vm, range, err, cur, MBorrow(&s->a[i]));
+            if (err->tab) {
+                return cur;
+            }
+        }
+        return cur;
+    }
+    default:
+        *err = Errorf("selector", "%s is not an accessor", VTypeName(path));
+    }
+    return NULL;
+}
+
 static Error selUpdate(
     VM *vm, enum ExprOperator mutOp, NodeSel *sel, CONSUME Value right
 ) {
-    SelCache *tmp = MUST_CAST(sel->base.interp, SelCacheTI);
-    SelCache cache = *tmp;
-
-    VMArgsSave(vm, cache.indexes.len);
+    i32s preEvaluate = MUST_CAST(sel->base.interp, SelCacheTI)->preEvaluate;
+    VMArgsSave(vm, preEvaluate.len);
     defer {
-        assert(vm->argstack.len == cache.indexes.len);
+        assert(vm->argstack.len == preEvaluate.len);
         VMArgsRestore(vm);
     }
 
-    for (i32 i = 0; i < cache.indexes.len; i++) {
-        i32 pos = cache.indexes.a[i];
-        NodeSelector current = IDX(sel->sels, pos);
+    for (i32 i = 0; i < preEvaluate.len; i++) {
+        NodeSelector current = IDX(sel->sels, IDX(preEvaluate, i));
         if (current.type == NIndex) {
             Value computed = expression(vm, current.index->index);
             if (IS(computed, Error)) {
@@ -1850,17 +2004,24 @@ static Error selUpdate(
             vm->argstack.a[i].v = computed;
         } else if (current.type == NSlice) {
             NodeSlice *slice = current.slice;
-            Value begin = slice->begin.type ? expression(vm, slice->begin) : MkInt(0);
+            Value begin = slice->begin.type ? expression(vm, slice->begin) : MkNull;
             if (IS(begin, Error)) {
                 return AS(begin, Error);
             }
-            Value end = slice->end.type ? expression(vm, slice->end) : (Value){ .type = VEnd };
+            Value end = slice->end.type ? expression(vm, slice->end) : MkNull;
             if (IS(begin, Error)) {
                 return AS(begin, Error);
             }
             vm->argstack.a[i + 0].v = begin;
             vm->argstack.a[i + 1].v = end;
             i++;
+        } else if (current.type == NPathSel) {
+            NodePathSel *path = current.pathSel;
+            Value computed = expression(vm, NodeVarToExpr(&path->path));
+            if (IS(computed, Error)) {
+                return AS(computed, Error);
+            }
+            vm->argstack.a[i].v = computed;
         } else {
             Panicf("not reachable");
         }
@@ -1870,13 +2031,6 @@ static Error selUpdate(
     VarRef var = FollowVarLoc(vm, sel->expr.var->base.interp);
     defer { if (var.mu) NSyncMuUnlock(var.mu); };
     if (var.mu) NSyncMuLock(var.mu);
-
-    enum {
-        SEL_MEMVALUE,
-        SEL_SLICE,
-        SEL_COLON,
-        SEL_AT,
-    };
 
     MemValue *cur = var.mem;
     i32 indexPos = 0;
@@ -1898,88 +2052,36 @@ static Error selUpdate(
         case NSlice: {
             Value begin = MTake(&IDX(vm->argstack, indexPos + 0));
             Value end   = MTake(&IDX(vm->argstack, indexPos + 1));
-            if (VType(end) == VEnd) {
-                end = MkInt(VLen(cur->v));
-            }
-            Value save  = VTypeTab(cur->v)->Slice(
-                MBorrow(cur), begin, end
+            cur = selUpdateSlice(
+                vm, s.slice->base.range, &err,
+                cur, begin, end
             );
-            err = AS(save, Error);
-            if (err.tab) {
-                VRelease(begin);
-                VRelease(end);
-                break;
-            }
-            VMArgsPush(vm, end);
-            VMArgsPush(vm, begin);
-            VMArgsPush(vm, save);
-            VMArgsPush(vm, (Value){.staticPtr = {
-                .hdr = VTPlainHdr(VSavedSelector),
-                .data = SEL_MEMVALUE,
-                .ptr = cur,
-            }});
-            VMArgsPush(vm, (Value){.sourceRange = {
-                .hdr = VTPlainHdr(VSavedSelector),
-                .data = SEL_SLICE,
-                .range = s.slice->base.range,
-            }});
-            cur = &REV(vm->argstack, 2);
+            indexPos += 2;
             break;
         }
 
         case NColon: {
             FmtCmd fmt = AS(s.colon->base.interp, FmtCmd);
-            Value save = vCallStack1(
-                vm, s.colon->base.range, fmt.tab->From, fmt.self, MTake(cur)
-            );
-            err = AS(save, Error);
-            if (err.tab) {
-                break;
-            }
-            VMArgsPush(vm, save);
-            VMArgsPush(vm, PackIface(fmt));
-            VMArgsPush(vm, (Value){.staticPtr = {
-                .hdr = VTPlainHdr(VSavedSelector),
-                .data = SEL_MEMVALUE,
-                .ptr = cur,
-            }});
-            VMArgsPush(vm, (Value){.sourceRange = {
-                .hdr = VTPlainHdr(VSavedSelector),
-                .data = SEL_AT,
-                .range = s.colon->base.range,
-            }});
-            cur = &REV(vm->argstack, 3);
+            cur = selUpdateColon(vm, s.colon->base.range, &err, cur, fmt);
             break;
         }
 
         case NAt: {
             FmtCmd fmt = AS(s.colon->base.interp, FmtCmd);
-            Value save = vCallStack1(
-                vm, s.colon->base.range, fmt.tab->To, fmt.self, MTake(cur)
-            );
-            err = AS(save, Error);
-            if (err.tab) {
-                break;
-            }
-            VMArgsPush(vm, save);
-            VMArgsPush(vm, PackIface(fmt));
-            VMArgsPush(vm, (Value){.staticPtr = {
-                .hdr = VTPlainHdr(VSavedSelector),
-                .data = SEL_MEMVALUE,
-                .ptr = cur,
-            }});
-            VMArgsPush(vm, (Value){.sourceRange = {
-                .hdr = VTPlainHdr(VSavedSelector),
-                .data = SEL_COLON,
-                .range = s.at->base.range,
-            }});
-            cur = &REV(vm->argstack, 3);
+            cur = selUpdateAt(vm, s.at->base.range, &err, cur, fmt);
             break;
         }
 
         case NAppend:
             cur = VTypeTab(cur->v)->Append(vm->zone, cur, &err);
             break;
+
+        case NPathSel: {
+            Value path = MTake(&IDX(vm->argstack, indexPos));
+            indexPos++;
+            cur = selUpdatePath(vm, s.pathSel->base.range, &err, cur, path);
+            break;
+        }
 
         default:
             err = Errorf(
@@ -2008,9 +2110,9 @@ static Error selUpdate(
         case SEL_SLICE: {
             SourceRange range = top.sourceRange.range;
             MemValue *m = VMArgsPop(vm, 0).staticPtr.ptr;
-            Value newList = VMArgsPop(vm, 0);
             Value begin = VMArgsPop(vm, 0);
             Value end = VMArgsPop(vm, 0);
+            Value newList = VMArgsPop(vm, 0);
             defer { VRelease(begin); VRelease(end); }
 
             Value slice = MTake(m);

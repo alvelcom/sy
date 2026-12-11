@@ -342,6 +342,12 @@ MemValuePtr vListIndexUpdate(Zone *z, MemValue *mem, Value CONSUME index, Error 
 }
 
 Value vListSlice(CONSUME Value ref, Value vbegin, Value vend) {
+    if (VType(vbegin) == VNull) {
+        vbegin = MkInt(0);
+    }
+    if (VType(vend) == VNull) {
+        vend = MkInt(VLen(ref));
+    }
     Error err = UNTIL_ERROR(
         EXPECT_VTYPE(vbegin, VInt),
         EXPECT_VTYPE(vend, VInt)
@@ -381,6 +387,12 @@ Value vListSlice(CONSUME Value ref, Value vbegin, Value vend) {
 Value vListSliceSet(
     Zone *z, Value CONSUME ref, Value vbegin, Value vend, Value CONSUME newList
 ) {
+    if (VType(vbegin) == VNull) {
+        vbegin = MkInt(0);
+    }
+    if (VType(vend) == VNull) {
+        vend = MkInt(VLen(ref));
+    }
     Error err = UNTIL_ERROR(
         EXPECT_VTYPE(vbegin, VInt),
         EXPECT_VTYPE(vend, VInt)

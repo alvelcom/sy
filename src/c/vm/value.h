@@ -114,6 +114,7 @@ typedef enum ValueType {
     VAccessor,
     VIndexAccessor,
     VIndexIntAccessor,
+    VSliceAccessor,
     VFieldAccessor,
     VFormatAccessor,
     VReFormatAccessor,
@@ -725,6 +726,7 @@ static inline bool VIsAccessor(Value in) {
     switch (VType(in)) {
     case VIndexIntAccessor:
     case VIndexAccessor:
+    case VSliceAccessor:
     case VFieldAccessor:
     case VFormatAccessor:
     case VReFormatAccessor:

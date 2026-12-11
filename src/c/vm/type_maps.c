@@ -331,7 +331,7 @@ Value VHashMapIndex(CONSUME Value in, Value key) {
     MemValue k = { VBorrow(key) };
     MemValue *v = HashMapMemValue2Lookup(hash, &k);
     if (!v) {
-        return MkNull;
+        return PackIface(ErrKeyNotFound);
     }
 
     if (VReadOnly(in)) {
@@ -528,7 +528,7 @@ Value vOrderedMapIndex(CONSUME Value in, Value key) {
     MemValue k = { VBorrow(key) };
     orderedValue *ov = orderedMapLookup(hash, &k);
     if (!ov) {
-        return MkNull;
+        return PackIface(ErrKeyNotFound);
     }
 
     if (VReadOnly(in)) {

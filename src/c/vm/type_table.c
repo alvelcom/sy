@@ -215,7 +215,7 @@ Value vRowIndex(CONSUME Value v, Value key) {
         }
     }
 
-    return MkNull;
+    return PackIface(ErrKeyNotFound);
 }
 
 
