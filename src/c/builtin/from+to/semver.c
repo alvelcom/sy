@@ -93,7 +93,7 @@ static Error to(void *self, VM *vm, i32 inLen) {
     MemValue *m = &LAST(vm->argstack);
     Bytes buf = LOCAL(Bytes, 128);
     SHOULD_PASS(vVersionInnerFormat(m->v, MkIface(FixedBytesWriter, &buf)));
-    m->v = MkStr(vm->zone, BytesToStr(buf));
+    MSet(m, MkStr(vm->zone, BytesToStr(buf)));
     return NoError;
 }
 

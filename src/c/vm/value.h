@@ -126,13 +126,16 @@ typedef enum ValueType {
     VError,
     VStaticError,
 
-    VSavedFrame,
-    VExpand,
-    VEnd,
     VDir,
     VWrapCmd,
     VClosure,
     VHeapFrame,
+
+    // runtime stuff
+    VSavedFrame,
+    VSavedSelector,
+    VExpand,
+    VEnd,
 
     VBuiltinLocation,
     VSourceRange,
@@ -178,7 +181,7 @@ typedef struct {
 typedef struct { ValueTypeHdr hdr; u32 _;             bool b; u32 __;    } ValueBool;
 typedef struct { ValueTypeHdr hdr; ValueIntFmt   fmt; i64  i;            } ValueInt;
 typedef struct { ValueTypeHdr hdr; ValueFloatFmt fmt; f64  f;            } ValueFloat;
-typedef struct { ValueTypeHdr hdr; u32 _;             SourceRange range; } ValueSourceRange;
+typedef struct { ValueTypeHdr hdr; u32 data;          SourceRange range; } ValueSourceRange;
 
 static_assert(sizeof(ValueInt) == 16);
 static_assert(sizeof(ValueFloat) == 16);

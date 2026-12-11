@@ -434,18 +434,6 @@ static const ValueTypeTab valueTypes[] = {
         .ToJSON = vGenericStrToJSON,
     ),
 
-    [VSavedFrame] = ValueTypeTabWithDefaults(
-        .name = S("SavedFrame"),
-    ),
-
-    [VExpand] = ValueTypeTabWithDefaults(
-        .name = S("Expand")
-    ),
-
-    [VEnd] = ValueTypeTabWithDefaults(
-        .name = S("End")
-    ),
-
     [VDir] = ValueTypeTabWithDefaults(
         .name = S("Dir")
     ),
@@ -467,6 +455,23 @@ static const ValueTypeTab valueTypes[] = {
     [VHeapFrame] = ValueTypeTabWithDefaults(
         .name = S("HeapFrame")
     ),
+
+    [VSavedFrame] = ValueTypeTabWithDefaults(
+        .name = S("SavedFrame"),
+    ),
+
+    [VSavedSelector] = ValueTypeTabWithDefaults(
+        .name = S("SavedSelector"),
+    ),
+
+    [VExpand] = ValueTypeTabWithDefaults(
+        .name = S("Expand")
+    ),
+
+    [VEnd] = ValueTypeTabWithDefaults(
+        .name = S("End")
+    ),
+
 
     [VBuiltinLocation] = ValueTypeTabWithDefaults(
         .name = S("BuiltinLocation")

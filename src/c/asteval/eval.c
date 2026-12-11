@@ -1706,12 +1706,6 @@ static Value colon(VM *vm, CONSUME Value in, NodeColon *c) {
     return vCallStack1(vm, c->base.range, fmt.tab->From, fmt.self, in);
 }
 
-static Value colonReverse(VM *vm, CONSUME Value in, NodeColon *c) {
-    FmtCmd fmt = AS(c->base.interp, FmtCmd);
-    assert(fmt.tab);
-    return vCallStack1(vm, c->base.range, fmt.tab->To, fmt.self, in);
-}
-
 static Value at(VM *vm, CONSUME Value in, NodeAt *node) {
     FmtCmd fmt = AS(node->base.interp, FmtCmd);
     assert(fmt.tab);
@@ -1836,68 +1830,107 @@ static Value selRead(VM *vm, NodeSel *sel) {
 static Error selUpdate(
     VM *vm, enum ExprOperator mutOp, NodeSel *sel, CONSUME Value right
 ) {
-    assert(sel->expr.type == NVar);
-    VarRef var = FollowVarLoc(vm, sel->expr.var->base.interp);
-
     SelCache *tmp = MUST_CAST(sel->base.interp, SelCacheTI);
     SelCache cache = *tmp;
 
-    DEFINE_LOCAL_SLICE(MemValues, indexes, cache.indexes.len + 1);
-    indexes.len = cache.indexes.len;
-    defer { MCleanAll(indexes); }
-
-    NodeSelectors sels = sel->sels;
-    for (i32 i = 0; i < indexes.len; i++) {
-        i32 pos = cache.indexes.a[i];
-        Value computed = expression(vm, sels.a[pos].index->index);
-        if (IS(computed, Error)) {
-            return AS(computed, Error);
-        }
-        indexes.a[i].v = computed;
+    VMArgsSave(vm, cache.indexes.len);
+    defer {
+        assert(vm->argstack.len == cache.indexes.len);
+        VMArgsRestore(vm);
     }
 
-    MemValue _colons[cache.colons.len + 1]; // +1 is to avoid warning
-    MemValue *_refs[ cache.colons.len + 1];
-    MemValues colonSaves   = {_colons, 0, cache.colons.len};
-    MemValuePtrs colonRefs = {_refs,   0, cache.colons.len};
+    for (i32 i = 0; i < cache.indexes.len; i++) {
+        i32 pos = cache.indexes.a[i];
+        NodeSelector current = IDX(sel->sels, pos);
+        if (current.type == NIndex) {
+            Value computed = expression(vm, current.index->index);
+            if (IS(computed, Error)) {
+                return AS(computed, Error);
+            }
+            vm->argstack.a[i].v = computed;
+        } else {
+            Panicf("not reachable");
+        }
+    }
 
-    MemValue *cur = var.mem;
-    defer {
-        if (var.mu) NSyncMuUnlock(var.mu);
-        MCleanAll(colonSaves);
-    };
+    assert(sel->expr.type == NVar);
+    VarRef var = FollowVarLoc(vm, sel->expr.var->base.interp);
+    defer { if (var.mu) NSyncMuUnlock(var.mu); };
     if (var.mu) NSyncMuLock(var.mu);
 
+    enum {
+        SEL_MEMVALUE,
+        SEL_COLON,
+        SEL_AT,
+    };
+
+    MemValue *cur = var.mem;
     i32 indexPos = 0;
-    for (i32 i = 0; i < sels.len; i++) {
-        NodeSelector s = sels.a[i];
+    for (i32 i = 0; i < sel->sels.len; i++) {
+        NodeSelector s = sel->sels.a[i];
         assert(cur != NULL);
 
         Error err = {};
         switch (s.type) {
-        case NIndex:
-            cur = VIndexUpdate(vm->zone, cur, MTake(&indexes.a[indexPos]), &err);
-            indexPos++;
-            break;
-
         case NField:
             cur = VIndexUpdate(vm->zone, cur, getFieldName(vm, s.field), &err);
             break;
 
-        case NColon:
-            APPEND_LOCAL(colonRefs, cur);
-            Value save = colon(vm, MTake(cur), s.colon);
+        case NIndex:
+            cur = VIndexUpdate(vm->zone, cur, MTake(&vm->argstack.a[indexPos]), &err);
+            indexPos++;
+            break;
+
+
+        case NColon: {
+            FmtCmd fmt = AS(s.colon->base.interp, FmtCmd);
+            Value save = vCallStack1(
+                vm, s.colon->base.range, fmt.tab->From, fmt.self, MTake(cur)
+            );
             err = AS(save, Error);
             if (err.tab) {
                 break;
             }
-            APPEND_LOCAL(colonSaves, (MemValue){ save });
-            cur = &LAST(colonSaves);
+            VMArgsPush(vm, save);
+            VMArgsPush(vm, PackIface(fmt));
+            VMArgsPush(vm, (Value){.staticPtr = {
+                .hdr = VTPlainHdr(VSavedSelector),
+                .data = SEL_MEMVALUE,
+                .ptr = cur,
+            }});
+            VMArgsPush(vm, (Value){.sourceRange = {
+                .hdr = VTPlainHdr(VSavedSelector),
+                .data = SEL_AT,
+                .range = s.colon->base.range,
+            }});
+            cur = &REV(vm->argstack, 3);
             break;
+        }
 
-        case NAt:
-            err = Errorf("notImplemented", "@ syntax for assignments is not implemented");
+        case NAt: {
+            FmtCmd fmt = AS(s.colon->base.interp, FmtCmd);
+            Value save = vCallStack1(
+                vm, s.colon->base.range, fmt.tab->To, fmt.self, MTake(cur)
+            );
+            err = AS(save, Error);
+            if (err.tab) {
+                break;
+            }
+            VMArgsPush(vm, save);
+            VMArgsPush(vm, PackIface(fmt));
+            VMArgsPush(vm, (Value){.staticPtr = {
+                .hdr = VTPlainHdr(VSavedSelector),
+                .data = SEL_MEMVALUE,
+                .ptr = cur,
+            }});
+            VMArgsPush(vm, (Value){.sourceRange = {
+                .hdr = VTPlainHdr(VSavedSelector),
+                .data = SEL_COLON,
+                .range = s.at->base.range,
+            }});
+            cur = &REV(vm->argstack, 3);
             break;
+        }
 
         case NAppend:
             cur = VTypeTab(cur->v)->Append(vm->zone, cur, &err);
@@ -1921,16 +1954,37 @@ static Error selUpdate(
         return enrich(vm, sel->base.range, err);
     }
 
-    for (i32 i = cache.colons.len-1; i >= 0; i--) {
-        i32 pos = cache.colons.a[i];
-        NodeColon *c = sels.a[pos].colon;
-        Value rev = colonReverse(vm, MTake(&colonSaves.a[i]), c);
-        Error err = AS(rev, Error);
-        if (err.tab) {
-            return enrich(vm, c->base.range, err);
+    while (vm->argstack.len > 0) {
+        if (VType(LAST(vm->argstack).v) != VSavedSelector) {
+            break;
         }
-
-        MSet(colonRefs.a[i], rev);
+        Value top = VMArgsPop(vm, 0);
+        switch (top.sourceRange.data) {
+        case SEL_AT: {
+            SourceRange range = top.sourceRange.range;
+            MemValue *m = VMArgsPop(vm, 0).staticPtr.ptr;
+            FmtCmd fmt = AS(VMArgsPop(vm, 0), FmtCmd);
+            Value saved = VMArgsPop(vm, 0);
+            Value rev = vCallStack1(vm, range, fmt.tab->To, fmt.self, saved);
+            if (IS(rev, Error)) {
+                return enrich(vm, range, AS(rev, Error));
+            }
+            MSet(m, rev);
+            break;
+        }
+        case SEL_COLON: {
+            SourceRange range = top.sourceRange.range;
+            MemValue *m = VMArgsPop(vm, 0).staticPtr.ptr;
+            FmtCmd fmt = AS(VMArgsPop(vm, 0), FmtCmd);
+            Value saved = VMArgsPop(vm, 0);
+            Value rev = vCallStack1(vm, range, fmt.tab->From, fmt.self, saved);
+            if (IS(rev, Error)) {
+                return enrich(vm, range, AS(rev, Error));
+            }
+            MSet(m, rev);
+            break;
+        }
+        }
     }
 
     return NoError;
