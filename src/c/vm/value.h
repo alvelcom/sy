@@ -456,12 +456,8 @@ typedef struct ValueTypeTab {
     MemValuePtr (*Append)     (Zone *z, MemValue *in, Error *err);
     MemValuePtr (*IndexUpdate)(Zone *z, MemValue *in, Value CONSUME  index, Error *err);
 
-    /* TBD */
-    // Error (*IndexDel)(MemValue *in, Value index);
-    // Error (*IndexSet)(MemValue *in, Value index, Value CONSUME value);
-    // Error (*SliceDel)(MemValue *in, Value begin, Value end);
-    // Error (*SliceSet)(Zone *z, MemValue *in, isize begin, isize end, Value CONSUME list);
-
+    Value (*IndexSet)(Zone *z, Value CONSUME in, Value index, Value CONSUME newValue);
+    Value (*SliceSet)(Zone *z, Value CONSUME in, Value begin, Value end, Value CONSUME list);
 } ValueTypeTab;
 
 // ExValues represents a sequence of values, where some values

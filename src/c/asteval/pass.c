@@ -895,6 +895,9 @@ static void selector(
             NodeSelector s = sel->sels.a[i];
             if (s.type == NIndex) {
                 APPEND_ARENA(ctx->arena, cache->indexes, i);
+            } else if (s.type == NSlice) {
+                APPEND_ARENA(ctx->arena, cache->indexes, i);
+                APPEND_ARENA(ctx->arena, cache->indexes, i);
             } else if (s.type == NColon) {
                 APPEND_ARENA(ctx->arena, cache->colons, i);
             } else if (s.type == NAppend) {

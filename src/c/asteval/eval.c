@@ -1848,6 +1848,19 @@ static Error selUpdate(
                 return AS(computed, Error);
             }
             vm->argstack.a[i].v = computed;
+        } else if (current.type == NSlice) {
+            NodeSlice *slice = current.slice;
+            Value begin = slice->begin.type ? expression(vm, slice->begin) : MkInt(0);
+            if (IS(begin, Error)) {
+                return AS(begin, Error);
+            }
+            Value end = slice->end.type ? expression(vm, slice->end) : (Value){ .type = VEnd };
+            if (IS(begin, Error)) {
+                return AS(begin, Error);
+            }
+            vm->argstack.a[i + 0].v = begin;
+            vm->argstack.a[i + 1].v = end;
+            i++;
         } else {
             Panicf("not reachable");
         }
@@ -1860,6 +1873,7 @@ static Error selUpdate(
 
     enum {
         SEL_MEMVALUE,
+        SEL_SLICE,
         SEL_COLON,
         SEL_AT,
     };
@@ -1881,6 +1895,37 @@ static Error selUpdate(
             indexPos++;
             break;
 
+        case NSlice: {
+            Value begin = MTake(&IDX(vm->argstack, indexPos + 0));
+            Value end   = MTake(&IDX(vm->argstack, indexPos + 1));
+            if (VType(end) == VEnd) {
+                end = MkInt(VLen(cur->v));
+            }
+            Value save  = VTypeTab(cur->v)->Slice(
+                MBorrow(cur), begin, end
+            );
+            err = AS(save, Error);
+            if (err.tab) {
+                VRelease(begin);
+                VRelease(end);
+                break;
+            }
+            VMArgsPush(vm, end);
+            VMArgsPush(vm, begin);
+            VMArgsPush(vm, save);
+            VMArgsPush(vm, (Value){.staticPtr = {
+                .hdr = VTPlainHdr(VSavedSelector),
+                .data = SEL_MEMVALUE,
+                .ptr = cur,
+            }});
+            VMArgsPush(vm, (Value){.sourceRange = {
+                .hdr = VTPlainHdr(VSavedSelector),
+                .data = SEL_SLICE,
+                .range = s.slice->base.range,
+            }});
+            cur = &REV(vm->argstack, 2);
+            break;
+        }
 
         case NColon: {
             FmtCmd fmt = AS(s.colon->base.interp, FmtCmd);
@@ -1960,6 +2005,24 @@ static Error selUpdate(
         }
         Value top = VMArgsPop(vm, 0);
         switch (top.sourceRange.data) {
+        case SEL_SLICE: {
+            SourceRange range = top.sourceRange.range;
+            MemValue *m = VMArgsPop(vm, 0).staticPtr.ptr;
+            Value newList = VMArgsPop(vm, 0);
+            Value begin = VMArgsPop(vm, 0);
+            Value end = VMArgsPop(vm, 0);
+            defer { VRelease(begin); VRelease(end); }
+
+            Value slice = MTake(m);
+            Value result = VTypeTab(slice)->SliceSet(
+                vm->zone, slice, begin, end, newList
+            );
+            if (IS(result, Error)) {
+                return enrich(vm, range, AS(result, Error));
+            }
+            MSet(m, result);
+            break;
+        }
         case SEL_AT: {
             SourceRange range = top.sourceRange.range;
             MemValue *m = VMArgsPop(vm, 0).staticPtr.ptr;

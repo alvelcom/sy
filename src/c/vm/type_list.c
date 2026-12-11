@@ -342,30 +342,29 @@ MemValuePtr vListIndexUpdate(Zone *z, MemValue *mem, Value CONSUME index, Error 
 }
 
 Value vListSlice(CONSUME Value ref, Value vbegin, Value vend) {
-    VTRY(EXPECT_VTYPE(vbegin, VInt));
-    VTRY(EXPECT_VTYPE(vend, VInt));
+    Error err = UNTIL_ERROR(
+        EXPECT_VTYPE(vbegin, VInt),
+        EXPECT_VTYPE(vend, VInt)
+    );
+    if (err.tab) {
+        VRelease(ref);
+        return PackIface(err);
+    }
     i64 begin = vbegin._int.i, end = vend._int.i;
-
     i64 len = ref.list.end - ref.list.begin;
+    if (unlikely(begin > len || end > len || begin < -len - 1 || end < -len - 1)) {
+        VRelease(ref);
+        return PackIface(Errorf(
+            "bound", "[%zd .. %zd]: index is out of bound (length is %zd)", begin, end, len
+        ));
+    }
     if (begin < 0) {
         begin += len;
     }
     if (end < 0) {
         end += len;
     }
-
-    if (unlikely(begin > len || end > len)) {
-        VRelease(ref);
-        return PackIface(Errorf(
-            "bound", "[%zd .. %zd]: index is out of bound (length is %zd)", begin, end, len
-        ));
-    }
-    if (unlikely(begin < 0 || end < 0)) {
-        VRelease(ref);
-        return PackIface(Errorf(
-            "bound", "[%zd .. %zd]: slice indexes can't be negative", begin, end
-        ));
-    }
+    assert(begin >= 0 && end >= 0);
     if (unlikely(end < begin)) {
         VRelease(ref);
         return PackIface(Errorf(
@@ -377,6 +376,61 @@ Value vListSlice(CONSUME Value ref, Value vbegin, Value vend) {
     sub.list.begin = ref.list.begin + begin;
     sub.list.end   = ref.list.begin + end;
     return sub;
+}
+
+Value vListSliceSet(
+    Zone *z, Value CONSUME ref, Value vbegin, Value vend, Value CONSUME newList
+) {
+    Error err = UNTIL_ERROR(
+        EXPECT_VTYPE(vbegin, VInt),
+        EXPECT_VTYPE(vend, VInt)
+    );
+    if (err.tab) {
+        VRelease(ref);
+        VRelease(newList);
+        return PackIface(err);
+    }
+    i64 begin = vbegin._int.i, end = vend._int.i;
+
+    i64 len = ref.list.end - ref.list.begin;
+    if (unlikely(begin > len || end > len || begin < -len - 1 || end < -len - 1)) {
+        VRelease(ref);
+        VRelease(newList);
+        return PackIface(Errorf(
+            "bound", "[%zd .. %zd]: index is out of bound (length is %zd)", begin, end, len
+        ));
+    }
+    if (begin < 0) {
+        begin += len;
+    }
+    if (end < 0) {
+        end += len;
+    }
+    assert(begin >= 0 && end >= 0);
+    if (unlikely(end < begin)) {
+        VRelease(ref);
+        VRelease(newList);
+        return PackIface(Errorf(
+            "bound", "[%zd .. %zd]: end is lower than begin", begin, end
+        ));
+    }
+
+    isize newListLen = VLen(newList);
+    isize extra = newListLen - (end - begin);
+    Values result = ZValues(z, 1 + len + extra);
+    result.len += len + extra;
+    for (isize i = 0; i < begin; i++) {
+        result.a[1 + i] = VUnBorrow(VIndexTake(ref, i));
+    }
+    for (isize i = 0; i < newListLen; i++) {
+        result.a[1 + begin + i] = VUnBorrow(VIndexTake(newList, i));
+    }
+    for (isize i = end; i < len; i++) {
+        result.a[1 + i + extra] = VUnBorrow(VIndexTake(ref, i));
+    }
+    VRelease(ref);
+    VRelease(newList);
+    return MkListFromValues(result);
 }
 
 

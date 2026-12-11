@@ -37,6 +37,7 @@
         .Slice = sliceTrap,             \
         .IndexTake = indexTakeTrap,     \
         .IndexUpdate = indexUpdateTrap, \
+        .SliceSet = sliceSetTrap,       \
         .Append = appendTrap,           \
         .Iterate = iterateTrap,         \
         .MkKVIterator = mkKVItTrap,     \
@@ -88,6 +89,14 @@ static COLD Error iterateTrap (Value CONSUME in, ValueIterator it)    { VRelease
 static COLD Value sliceTrap(Value CONSUME in, Value begin, Value end) { VRelease(in); return vTabValue(in, S("Slice")); }
 static COLD Value indexTakeTrap(Value in, isize index)                { return vTabValue(in, S("IndexTake")); }
 static COLD MemValuePtr appendTrap(Zone *, MemValue *in, Error *err)  { *err = vTabError(in->v, S("Append")); return NULL; }
+
+static COLD Value sliceSetTrap(
+    Zone *z, Value CONSUME in, Value begin, Value end, Value CONSUME list
+) {
+    VRelease(in);
+    VRelease(list);
+    return vTabValue(in, S("SliceSet"));
+}
 
 static COLD MemValuePtr indexUpdateTrap(Zone *, MemValue *in, Value CONSUME index, Error *err) {
     VRelease(index);
@@ -225,7 +234,8 @@ static const ValueTypeTab valueTypes[] = {
         .IndexTake   = vListIndexTake,
         .IndexUpdate = vListIndexUpdate,
         .Append      = vListAppend,
-        .Slice       = vListSlice
+        .Slice       = vListSlice,
+        .SliceSet    = vListSliceSet
     ),
 
     [VTable] = ValueTypeTabWithDefaults(
