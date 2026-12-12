@@ -13,9 +13,9 @@
 struct ALIGN32 SVersion {
     STORED_NORMAL_HEADER;
 
-    Value major;
-    Value minor;
-    Value patch;
+    MemValue major;
+    MemValue minor;
+    MemValue patch;
     MemValue preRelease;
     MemValue build;
 };
@@ -35,9 +35,9 @@ Value MkSemVer(
     struct SVersion *s = (void *)ZAlloc(z, VVersion, ZSIZEOF(struct SVersion));
     s->refsBegin = ZOFFSETOF(struct SVersion, preRelease);
     s->refsEnd = ZSIZEOF(struct SVersion);
-    s->major = MkInt(major);
-    s->minor = MkInt(minor);
-    s->patch = MkInt(patch);
+    s->major.v = MkInt(major);
+    s->minor.v = MkInt(minor);
+    s->patch.v = MkInt(patch);
     s->preRelease.v = MkEmptyStr;
     s->build.v = MkEmptyStr;
 
@@ -57,11 +57,19 @@ Value MkSemVer(
 Error vVersionInnerFormat(Value in, Writer w) {
     struct SVersion *v = (void *)in.ref.ptr;
 
-    return FPrintf(
-        w, "%ld.%ld.%ld%s%s",
-        v->major._int.i, v->minor._int.i, v->patch._int.i,
-        VStrRef(&v->preRelease.v), VStrRef(&v->build.v)
-    );
+    TRY(FPrintf(
+        w, "%ld.%ld.%ld",
+        v->major.v._int.i, v->minor.v._int.i, v->patch.v._int.i
+    ));
+    Str preRelease = VStrRef(&v->preRelease.v);
+    Str build = VStrRef(&v->build.v);
+    if (preRelease.len > 0) {
+        TRY(FPrintf(w, "-%s", preRelease));
+    }
+    if (build.len > 0) {
+        TRY(FPrintf(w, "+%s", build));
+    }
+    return NoError;
 }
 
 u128 vVersionHash(Value in, u128 chain) {
@@ -146,14 +154,14 @@ i8 vVersionCompare(Value a, Value b) {
     struct SVersion *va = (void *)a.ref.ptr;
     struct SVersion *vb = (void *)b.ref.ptr;
 
-    if (va->major._int.i != vb->major._int.i) {
-        return CMP(va->major._int.i, vb->major._int.i);
+    if (va->major.v._int.i != vb->major.v._int.i) {
+        return CMP(va->major.v._int.i, vb->major.v._int.i);
     }
-    if (va->minor._int.i != vb->minor._int.i) {
-        return CMP(va->minor._int.i, vb->minor._int.i);
+    if (va->minor.v._int.i != vb->minor.v._int.i) {
+        return CMP(va->minor.v._int.i, vb->minor.v._int.i);
     }
-    if (va->patch._int.i != vb->patch._int.i) {
-        return CMP(va->patch._int.i, vb->patch._int.i);
+    if (va->patch.v._int.i != vb->patch.v._int.i) {
+        return CMP(va->patch.v._int.i, vb->patch.v._int.i);
     }
 
     Str ra = VStrRef(&va->preRelease.v);
@@ -176,13 +184,13 @@ Value vVersionIndex(CONSUME Value in, Value key) {
     }
     Str s = VStrRef(&key);
     if (StrEqual(s, S("major"))) {
-        return v->major;
+        return MBorrow(&v->major);
     }
     if (StrEqual(s, S("minor"))) {
-        return v->minor;
+        return MBorrow(&v->minor);
     }
     if (StrEqual(s, S("patch"))) {
-        return v->patch;
+        return MBorrow(&v->patch);
     }
     if (StrEqual(s, S("preRelease"))) {
         return MBorrow(&v->preRelease);
@@ -191,4 +199,42 @@ Value vVersionIndex(CONSUME Value in, Value key) {
         return MBorrow(&v->build);
     }
     return PackIface(ErrBadKey);
+}
+
+Value vVersionIndexSet(Zone *z, Value CONSUME ver, Value key, Value CONSUME value) {
+    if (VReadOnly(ver)) {
+        Stored *copy = ZCloneNormal(z, VVersion, ver.ref.ptr);
+        VRelease(ver);
+        ver.ref.ptr = copy;
+        ver.borrow = false;
+    }
+    struct SVersion *s = (void *)ver.ref.ptr;
+    defer { VRelease(ver); }
+
+    if (!VIsStr(key)) {
+        return PackIface(ErrBadKey);
+    }
+    Str str = VStrRef(&key);
+    if (StrEqual(str, S("major"))) {
+        VTRY(EXPECT_VTYPE(value, VInt));
+        MSet(&s->major, value);
+    } else if (StrEqual(str, S("minor"))) {
+        VTRY(EXPECT_VTYPE(value, VInt));
+        MSet(&s->minor, value);
+    }else  if (StrEqual(str, S("patch"))) {
+        VTRY(EXPECT_VTYPE(value, VInt));
+        MSet(&s->patch, value);
+    } else if (StrEqual(str, S("preRelease"))) {
+        VTRY(EXPECT_VSTR(value));
+        MSet(&s->preRelease, value);
+    } else if (StrEqual(str, S("build"))) {
+        VTRY(EXPECT_VSTR(value));
+        MSet(&s->build, value);
+    } else {
+        return PackIface(ErrBadKey);
+    }
+
+    Value result = ver;
+    ver = MkNull;
+    return result;
 }

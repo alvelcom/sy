@@ -141,6 +141,9 @@ bool VTabHasLen(const ValueTypeTab *tab) {
 bool VTabHasIndexTake(const ValueTypeTab *tab) {
     return tab && tab->Len != lenTrap && tab->IndexTake != indexTakeTrap;
 }
+bool VTabHasIndexUpdate(const ValueTypeTab *tab) {
+    return tab && tab->IndexUpdate != indexUpdateTrap;
+}
 bool VTabHasIterate(const ValueTypeTab *tab) {
     return tab && tab->Iterate != iterateTrap;
 }
@@ -327,6 +330,7 @@ static const ValueTypeTab valueTypes[] = {
         .Pretty = vVersionPretty,
         .Compare = vVersionCompare,
         .Index = vVersionIndex,
+        .IndexSet = vVersionIndexSet,
     ),
 
     [VRow] = ValueTypeTabWithDefaults(

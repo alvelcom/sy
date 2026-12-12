@@ -24,6 +24,9 @@ Stored *ZAlloc(Zone *z, ValueType type, i32 minBodySize);
 __attribute__ ((malloc))
 Stored *ZAllocNoZero(Zone *z, ValueType type, i32 minBodySize);
 
+__attribute__ ((malloc))
+Stored *ZCloneNormal(Zone *z, ValueType type, Stored *s);
+
 void ZZeroTail(Stored *s, void *begin);
 void ZFree(Stored *v);
 void ZFreeAny(void *v);

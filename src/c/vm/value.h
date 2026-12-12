@@ -510,6 +510,7 @@ static inline bool VZero(Value in) {
     return !in.data64[0];
 }
 bool VTabHasLen(const ValueTypeTab *tab);
+bool VTabHasIndexUpdate(const ValueTypeTab *tab);
 bool VTabHasIndexTake(const ValueTypeTab *tab);
 bool VTabHasEqual(const ValueTypeTab *tab);
 bool VTabHasCompare(const ValueTypeTab *tab);
@@ -761,12 +762,21 @@ static inline bool VIsMap(Value in) {
 
 #define EXPECT_VTYPE(v, type) ({            \
     ValueType _vtype = VType(v);            \
-    _vtype == type ? NoError :              \
+    _vtype == (type) ? NoError :            \
         Errorf(                             \
             "cast",                         \
             "expected %s, but got %s",      \
             VTypeTabByID(type)->name,       \
             VTypeTabByID(_vtype)->name      \
+        );                                  \
+})
+
+#define EXPECT_VSTR(v) ({                   \
+    VIsStr(v) ? NoError :                   \
+        Errorf(                             \
+            "cast",                         \
+            "expected string, but got %s",  \
+            VTypeName(v)                    \
         );                                  \
 })
 

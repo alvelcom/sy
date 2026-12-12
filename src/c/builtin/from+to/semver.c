@@ -53,6 +53,7 @@ static Error from(void *self, VM *vm, i32 inLen) {
 
     Bytes preRelease = {};
     if (ReaderPeekChar(r, &err) == '-') {
+        READER_ADVANCE(r, 1);
         preRelease = ReadTillByte(r, '+', &preReleaseBuf, &err);
         if (preRelease.len <= 1) {
             err = Errorf("semver", "pre-release can't be empty");
@@ -63,6 +64,7 @@ static Error from(void *self, VM *vm, i32 inLen) {
 
     Bytes build = {};
     if (ReaderPeekChar(r, &err) == '+') {
+        READER_ADVANCE(r, 1);
         build = ReadTillByte(r, 0, &buildBuf, &err);
         if (build.len <= 1) {
             err = Errorf("semver", "build can't be empty");

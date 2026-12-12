@@ -53,6 +53,22 @@ Stored *ZAlloc(Zone *z, ValueType type, i32 minSize) {
     return out;
 }
 
+Stored *ZCloneNormal(Zone *z, ValueType type, Stored *in) {
+    assert(in->refsEnd <= in->size);
+    Stored *out = ZAllocNoZero(z, type, in->size + 1);
+    memcpy(out->a, in->a, in->size * ValueSize);
+    *out = (Stored){
+        .size = in->size,
+        .refCounter = 1,
+        .refsBegin = in->refsBegin,
+        .refsEnd = in->refsEnd,
+    };
+    for (i32 i = in->refsBegin; i < in->refsEnd; i++) {
+        VReference(out->a[i].v);
+    }
+    return out;
+}
+
 void ZZeroTail(Stored *s, void *begin) {
     void *end = &s->a[s->size];
     memset(begin, 0, end - begin);

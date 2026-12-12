@@ -6,3 +6,4 @@
 /* type_version.c:85:NF */ extern Error vVersionPretty (Value in, RichBlock b);
 /* type_version.c:145:NF */ extern i8 vVersionCompare (Value a, Value b);
 /* type_version.c:170:NF */ extern Value vVersionIndex (Value in, Value key);
+/* type_version.c:196:NF */ extern Value vVersionIndexSet (Zone *z, Value ver, Value key, Value value);

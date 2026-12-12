@@ -1846,9 +1846,40 @@ enum {
     SEL_AT,    // SourceRange, MemValue* for result, FmtCmd, Value for input
     SEL_COLON, // SourceRange, MemValue* for result, FmtCmd, Value for input
     SEL_SLICE, // SourceRange, MemValue* for result, begin, end, Value for input
+    SEL_INDEX, // SourceRange, MemValue* for result, index, Value for input
 
     SEL_MEMVALUE,
 };
+
+static MemValue *selUpdateIndex(
+    VM *vm, SourceRange range, Error *err,
+    MemValue *cur, Value CONSUME index
+) {
+    ValueTypeTab *tab = VTypeTab(cur->v);
+    if (VTabHasIndexUpdate(tab)) {
+        return tab->IndexUpdate(vm->zone, cur, index, err);
+    }
+
+    Value save  = tab->Index(MBorrow(cur), index);
+    *err = AS(save, Error);
+    if (err->tab) {
+        VRelease(index);
+        return cur;
+    }
+    VMArgsPush(vm, save);
+    VMArgsPush(vm, index);
+    VMArgsPush(vm, (Value){.staticPtr = {
+        .hdr = VTPlainHdr(VSavedSelector),
+        .data = SEL_MEMVALUE,
+        .ptr = cur,
+    }});
+    VMArgsPush(vm, (Value){.sourceRange = {
+        .hdr = VTPlainHdr(VSavedSelector),
+        .data = SEL_INDEX,
+        .range = range,
+    }});
+    return &REV(vm->argstack, 3);
+}
 
 static MemValue *selUpdateSlice(
     VM *vm, SourceRange range, Error *err,
@@ -1937,11 +1968,11 @@ static MemValue *selUpdatePath(
     switch (VType(path)) {
     case VIndexIntAccessor: {
         isize index = ISIZE(path._int.i);
-        return VIndexUpdate(vm->zone, cur, MkInt(index), err);
+        return selUpdateIndex(vm, range, err, cur, MkInt(index));
     }
     case VFieldAccessor: {
         Value name = MkStr(vm->zone, VSmallStrRef(&path));
-        return VIndexUpdate(vm->zone, cur, name, err);
+        return selUpdateIndex(vm, range, err, cur, name);
     }
     case VSliceAccessor: {
         Stored *s = VStored(path);
@@ -2041,11 +2072,15 @@ static Error selUpdate(
         Error err = {};
         switch (s.type) {
         case NField:
-            cur = VIndexUpdate(vm->zone, cur, getFieldName(vm, s.field), &err);
+            cur = selUpdateIndex(
+                vm, s.field->base.range, &err, cur, getFieldName(vm, s.field)
+            );
             break;
 
         case NIndex:
-            cur = VIndexUpdate(vm->zone, cur, MTake(&vm->argstack.a[indexPos]), &err);
+            cur = selUpdateIndex(
+                vm, s.index->base.range, &err, cur, MTake(&vm->argstack.a[indexPos])
+            );
             indexPos++;
             break;
 
@@ -2107,6 +2142,23 @@ static Error selUpdate(
         }
         Value top = VMArgsPop(vm, 0);
         switch (top.sourceRange.data) {
+        case SEL_INDEX: {
+            SourceRange range = top.sourceRange.range;
+            MemValue *m = VMArgsPop(vm, 0).staticPtr.ptr;
+            Value index = VMArgsPop(vm, 0);
+            Value newValue = VMArgsPop(vm, 0);
+            defer { VRelease(index); }
+
+            Value slice = MTake(m);
+            Value result = VTypeTab(slice)->IndexSet(
+                vm->zone, slice, index, newValue
+            );
+            if (IS(result, Error)) {
+                return enrich(vm, range, AS(result, Error));
+            }
+            MSet(m, result);
+            break;
+        }
         case SEL_SLICE: {
             SourceRange range = top.sourceRange.range;
             MemValue *m = VMArgsPop(vm, 0).staticPtr.ptr;
