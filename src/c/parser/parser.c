@@ -99,14 +99,16 @@ static void errorf(parser *p, const char *fmt, ...) {
 }
 
 // base creates a NodeBase with SourceRange that begins at lexem `begin` and
-// ends at the current p->pos
+// ends at before the current p->pos
 static NodeBase base(parser *p, i32 begin) {
     if (begin >= p->lexems.len) {
         return (NodeBase){ (SourceRange){ p->offset, p->offset } };
     }
 
     i32 end;
-    if (!eof(p)) {
+    if (p->pos > 0) {
+        end = IDX(p->lexems, p->pos-1).end;
+    } else if (!eof(p)) {
         end = IDX(p->lexems, p->pos).space;
     } else {
         end = p->src.len;
@@ -1544,6 +1546,10 @@ static NodeCmd execution(parser *p) {
         if (words.len > 0 && LAST(words).base->range.end == expr.base->range.begin) {
             PUSH(i32, p->pos) = current;
             errorf(p, "expressions should be separated by space");
+        }
+
+        if (expr.type == NNum) {
+            expr.num->mustMatchFormat = true;
         }
 
         APPEND_ARENA(p->a, words, expr);

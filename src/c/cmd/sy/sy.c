@@ -192,9 +192,8 @@ static Error repl(void *self, VM *vm) {
         if (errs.len > 0) {
             printErrors(&runtime->loader, errs);
             errs.len = 0;
-            if (!err.tab) {
-                continue;
-            }
+            err = ErrSkip(err, ErrSemantics);
+            err = ErrSkip(err, ErrSyntax);
         }
 
         if (err.tab) {

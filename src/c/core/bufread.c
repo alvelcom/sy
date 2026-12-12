@@ -260,6 +260,6 @@ Error HexDigit(unsigned char c, i32 *result) {
     case 'A'...'F': *result = c - 'A' + 0xA; return NoError;
     case 'a'...'f': *result = c - 'a' + 0xA; return NoError;
     default:
-        return Errorf("hex", "not a hex digit: '%c' (0x%02X)", c, c);
+        return Errorf("hex", "not a digit: '%c' (0x%02X)", c, c);
     }
 }

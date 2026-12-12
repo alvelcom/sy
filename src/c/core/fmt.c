@@ -321,7 +321,7 @@ Error FormatF64(Writer w, struct Format fmt, f64 x) {
     Bytes space = SLICE_UNUSED(*w.self);
     i32 len = snprintf(space.a, space.len, format.a, x);
     if (likely(len != -1 && space.len > len)) {
-        if (fmt.approx) {
+        if (fmt.verb == 'f' && fmt.approx) {
             space.len = len;
             len = trimFloat(space);
         }

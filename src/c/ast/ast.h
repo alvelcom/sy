@@ -132,6 +132,8 @@ typedef struct NodeNum {
     f64 frac;
     Str src;
     bool fp;
+
+    bool mustMatchFormat;
 } NodeNum;
 
 // `curl` in `curl http://...`

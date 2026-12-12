@@ -172,11 +172,15 @@ typedef struct {
     bool plus;
     u8   prefixZeroes;
 } ValueIntFmt;
+static_assert(sizeof(ValueIntFmt) <= 4);
 
 typedef struct {
-    bool plus;
-    u8   prefixZeroes;
-    u8   suffixZeroes;
+    bool plus : 1;
+    bool hex  : 1;
+    bool HEX  : 1;
+    bool exp  : 1;
+    bool EXP  : 1;
+    u8   precision;
 } ValueFloatFmt;
 
 typedef struct { ValueTypeHdr hdr; u32 _;             bool b; u32 __;    } ValueBool;
@@ -856,6 +860,9 @@ Value MkXStrFromBytes(Bytes b);
 void  InitStrBytes(Bytes b);
 Value MkStrFromOffsetBytes(Bytes b, i32 begin, i32 end);
 void  FinalizeStrBytes(Bytes b);
+
+Value MkIntFromStr(Str str);
+Value MkFloatFromStr(Str str);
 
 typedef struct {
     Str name;

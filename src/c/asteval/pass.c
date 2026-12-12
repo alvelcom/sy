@@ -101,7 +101,7 @@ void ScopePass(
         .lastCall = s->calls.len,
         .lastChild = s->childs.len,
     };
-    
+
     if (s->file == NULL) {
         ARENA_NEW(a, FileScope, fs) {};
         s->file = fs;
@@ -144,14 +144,14 @@ void dumpScope(Scope *s) {
         if (sv->type == VTReference) {
             Printf(
                 "    $%-10s %v\t\n",
-                sv->name, 
+                sv->name,
                 sv->loc
                 //sv->heapFrame ? sv->heapFrame->scope->name : S("?")
             );
         } else {
             Printf(
                 "    $%-10s %v\n",
-                sv->name, 
+                sv->name,
                 sv->loc
             );
         }
@@ -222,7 +222,7 @@ static VarDef *refVar(struct pass *ctx, Scope *scope, VarDef *in) {
     if (in->ref) {
         in = in->ref;
     }
-    
+
     HeapFrameRef *hfr = heapFrameRef(ctx->arena, scope, in->ref->scope->frame);
     assert(hfr);
 
@@ -423,86 +423,33 @@ static void word(struct pass *ctx, NodeWord *w, Nodes stack) {
     w->exprs.len = j;
 }
 
-static void numInt(NodeNum *n, struct pass *ctx) {
-    Str str = n->src;
-    ValueIntFmt fmt = {};
-
-    if (StrHasPrefix(str, S("-"))) {
-        str = SUBSLICE(str, 1, str.len);
-    } else if (StrHasPrefix(str, S("+"))) {
-        str = SUBSLICE(str, 1, str.len);
-        fmt.plus = true;
+static void number(struct pass *ctx, NodeNum *n) {
+    Value num;
+    if (n->fp) {
+        num = MkFloatFromStr(n->src);
+    } else {
+        num = MkIntFromStr(n->src);
     }
-
-    if (StrHasPrefix(str, S("0x"))) {
-        fmt.base = VIFHex;
-        if (StrIndexAny(str, S("ABCDEF")) != -1) {
-            fmt.base = VIFHEX;
-        }
-        fmt.prefixZeroes = 1;
-    } else if (StrHasPrefix(str, S("0b"))) {
-        fmt.base = VIFBinary;
-        fmt.prefixZeroes = 1;
-    } else if (StrHasPrefix(str, S("0o"))) {
-        fmt.base = VIFOctal;
-        fmt.prefixZeroes = 1;
+    Error err = AS(num, Error);
+    if (err.tab) {
+        errorf(ctx, n->base.range, "%w", err);
+        return;
     }
-    
-    if (fmt.base != VIFDecimal) {
-        str = SUBSLICE(str, 2, str.len);
-    }
+    if (n->mustMatchFormat) {
+        Bytes buf = {};
+        defer { free(buf.a); }
 
-    for (i32 i = 0; i < str.len-1; i++) {
-        if (IDX(str, i) == '0') {
-            fmt.prefixZeroes++;
-            assert(fmt.prefixZeroes > 0);
-        } else if (IDX(str, i) == '_') {
-            // nop
-        } else {
-            break;
+        SHOULD_PASS(VFormat(num, F(), MkIface(BytesWriter, &buf)));
+        if (!StrEqual(n->src, BytesToStr(buf))) {
+            errorf(
+                ctx, n->base.range,
+                "this number format can't be used when executing programs, try %s instead",
+                BytesToStr(buf)
+            );
         }
     }
-
-    ARENA_NEW(ctx->arena, Value, num) MkInt(n->whole);
-    num->_int.fmt = fmt;
-    n->base.interp = MkSIface(ValueTI, num);
-}
-
-static void numFloat(NodeNum *n, struct pass *ctx) {
-    Str str = n->src;
-    ValueFloatFmt fmt = {};
-
-    if (StrHasPrefix(str, S("-"))) {
-        str = SUBSLICE(str, 1, str.len);
-    } else if (StrHasPrefix(str, S("+"))) {
-        str = SUBSLICE(str, 1, str.len);
-        fmt.plus = true;
-    }
-
-    for (i32 i = 0; i < str.len-1; i++) {
-        if (IDX(str, i) == '0') {
-            fmt.prefixZeroes++;
-            assert(fmt.prefixZeroes > 0);
-        } else if (IDX(str, i) == '_') {
-            // nop
-        } else {
-            break;
-        }
-    }
-    for (i32 i = str.len - 1; i > 0; i--) {
-        if (IDX(str, i) == '0') {
-            fmt.suffixZeroes++;
-            assert(fmt.suffixZeroes > 0);
-        } else if (IDX(str, i) == '_') {
-            // nop
-        } else {
-            break;
-        }
-    }
-    
-    ARENA_NEW(ctx->arena, Value, num) MkFloat(n->whole + n->frac);
-    num->_float.fmt = fmt;
-    n->base.interp = MkSIface(ValueTI, num);
+    ARENA_NEW(ctx->arena, Value, out) num;
+    n->base.interp = MkSIface(ValueTI, out);
 }
 
 static bool optIsBool(NodeExpr expr) {
@@ -527,7 +474,7 @@ static ArgDst argDst(struct pass *ctx, NodeExpr e) {
     if (e.type != NVar) {
         Panicf("argDst: not implemented: %+#1v", MkIface(NodeTI, &e._node));
     }
-    VarDef *sv = ScopeFindLocalVar(ctx->scope, e.var->name); 
+    VarDef *sv = ScopeFindLocalVar(ctx->scope, e.var->name);
     assert(sv);
 
     out.name = APrintf(ctx->arena, "$%s", e.var->name),
@@ -792,7 +739,7 @@ static void varDeclaration(NodeVar *var, struct pass *ctx) {
             .scope = pipeOrigin,
             .name  = var->name,
             .type  = pipeOrigin->type == STGlobal ? VTGlobal : VTLocal,
-            .index = -1, 
+            .index = -1,
             .ref = tmp,
         };
         if (pipeOrigin->type == STGlobal) {
@@ -822,7 +769,7 @@ static void varDeclaration(NodeVar *var, struct pass *ctx) {
             .scope = ctx->scope,
             .name  = var->name,
             .type  = ctx->scope->type == STGlobal ? VTGlobal : VTLocal,
-            .index = -1, 
+            .index = -1,
         };
         if (ctx->scope->type == STGlobal) {
             tmp->index = ctx->scope->frame->numLocalVars++;
@@ -977,11 +924,7 @@ static bool pass1Usage(void *arg, Node n, Nodes stack) {
     }
 
     case NNum:
-        if (n.num->fp) {
-            numFloat(n.num, ctx);
-        } else {
-            numInt(n.num, ctx);
-        }
+        number(ctx, n.num);
         return true;
 
     case NWord:
@@ -1068,7 +1011,7 @@ static bool pass1Declaration(void *arg, Node n, Nodes stack) {
     case NSel:
         selector(n.sel, pass1Declaration, ctx, stack);
         return true;
-    
+
     case NVar:
         varDeclaration(n.var, ctx);
         return true;
@@ -1127,7 +1070,7 @@ void pass1ScopeA(struct pass *ctx, Scope *s, Nodes stack) {
             }
             pass1VisitAllFuncs(ctx, s, sr);
             sc->router = sr;
-        } 
+        }
     }
 
     for (i32 i = isGlobal*ctx->lastChild; i < s->childs.len; i++) {
@@ -1527,7 +1470,7 @@ static Cmd narrowCmdRouterCall(
 ) {
     for (i32 i = 1; i < sc->plainArgs.len; i++) {
         CmdRouter *router = CAST(cmd, CmdRouterCmd);
-        if (router == NULL) { 
+        if (router == NULL) {
             break;
         }
         Str name = IDX(sc->plainArgs, i);
@@ -1537,7 +1480,7 @@ static Cmd narrowCmdRouterCall(
             if (!cmd.tab) {
                 Strs parent = SUBSLICE(sc->plainArgs, 0, i);
                 errorf(
-                    ctx, 
+                    ctx,
                     exprRange(SUBSLICE(sc->args, 0, i + 1)),
                     "%v doesn't have sub-command %q",
                     MkIface(StrsFormatter, &parent), name
@@ -1696,7 +1639,7 @@ static void pass2Scope(struct pass *ctx, Scope *s, Nodes stack) {
     i32 isGlobal = s->parent == NULL;
     for (i32 i = isGlobal*ctx->lastCall; i < s->calls.len; i++) {
         FuncCall *sc = s->calls.a[i];
-        
+
         pass2Call(ctx, sc, stack);
     }
 

@@ -14,20 +14,14 @@ static Error fromInt(void *self, VM *vm, i32 inLen) {
 
     MemValue *m = &IDX(vm->argstack, 0);
     if (VIsStr(m->v)) {
-        char scratch[256];
-        T2(Reader, Freer) ret = ValueToReader(MTake(m), sizeof(scratch), scratch);
-        defer { FREE(ret._2); }
-        Error err = {};
-        i64 num = ParseI64(ret._1, &err);
-        if (!err.tab) {
-            err = ErrWrapf(ReaderMustEnd(ret._1), "can't parse number");
-        }
+        Str s = VStrRef(&m->v);
+        Value num = MkIntFromStr(s);
+        Error err = AS(num, Error);
         if (err.tab) {
             VMArgsRestore(vm);
             return err;
         }
-        
-        m->v = MkInt(num);
+        MSet(m, num);
     }
     if (VType(m->v) == VFloat) {
         f64 f = m->v._float.f;
@@ -69,8 +63,8 @@ static Error toInt(void *self, VM *vm, i32 inLen) {
 
     MemValue *m = &IDX(vm->argstack, 0);
     Bytes buf = LOCAL(Bytes, 128);
-    SHOULD_PASS(FormatI64(MkIface(FixedBytesWriter, &buf), F(), m->v._int.i));
-    m->v = MkStr(vm->zone, BytesToStr(buf));
+    SHOULD_PASS(VFormat(m->v, F(), MkIface(FixedBytesWriter, &buf)));
+    MSet(m, MkStr(vm->zone, BytesToStr(buf)));
     return NoError;
 }
 

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2024-2026 Pavel Khusainov
 
+#include <errno.h>
 #include <math.h>
 
 #include "core/defer.h"
+#include "core/bufread.h"
 
 #include "vm/value.h"
 
@@ -24,6 +26,91 @@ Error vBoolPretty(Value in, RichBlock b) {
 /*
  * VInt
  */
+
+Value MkIntFromStr(Str original) {
+    Str str = original;
+    ValueIntFmt fmt = {};
+    i64 sign = 1;
+    if (StrHasPrefix(str, S("-"))) {
+        str = SHIFT(str, 1);
+        sign = -1;
+    } else if (StrHasPrefix(str, S("+"))) {
+        str = SHIFT(str, 1);
+        fmt.plus = true;
+    }
+
+    i64 base = 10;
+    if (StrHasPrefix(str, S("0x"))) {
+        str = SHIFT(str, 2);
+        base = 16;
+        fmt.base = VIFHex;
+        if (StrIndexAny(str, S("ABCDEF")) != -1) {
+            fmt.base = VIFHEX;
+        }
+        fmt.prefixZeroes = 1;
+    } else if (StrHasPrefix(str, S("0b"))) {
+        base = 2;
+        str = SHIFT(str, 2);
+        fmt.base = VIFBinary;
+        fmt.prefixZeroes = 1;
+    } else if (StrHasPrefix(str, S("0o"))) {
+        base = 8;
+        str = SHIFT(str, 2);
+        fmt.base = VIFOctal;
+        fmt.prefixZeroes = 1;
+    }
+    
+    while (str.len > 1) {
+        if (str.a[0] == '_') {
+            str = SHIFT(str, 1);
+            continue;
+        } else if (str.a[0] != '0') {
+            break;
+        }
+        str = SHIFT(str, 1);
+        fmt.prefixZeroes++;
+        if (fmt.prefixZeroes > 64) {
+            return PackIface(Errorf(
+                "number", "too many zeroes in %q", original
+            ));
+        }
+    }
+
+    if (str.len == 0) {
+        return PackIface(Errorf("number", "bad number %q", original));
+    }
+
+    i64 whole = 0;
+    for (isize i = 0; i < str.len; i++) {
+        if (str.a[i] == '_') {
+            continue;
+        }
+
+        i32 digit = 0;
+        Error err = HexDigit(str.a[i], &digit);
+        if (err.tab) {
+            return PackIface(err);
+        }
+        if (digit >= base) {
+            return PackIface(Errorf(
+                "number", "bad digit '%c'", str.a[i]
+            ));
+        }
+        i64 tmp = 0;
+        if (__builtin_mul_overflow(whole, base, &tmp) ||
+            __builtin_add_overflow(tmp, digit, &whole)
+        ) {
+            return PackIface(Errorf(
+                "number", "integer is too large %q", original
+            ));
+        }
+    }
+
+    Value num = MkInt(sign * whole);
+    num._int.fmt = fmt;
+    return num;
+}
+
 bool vIntEqual(Value a, Value b) {
     return a._int.i == b._int.i;
 }
@@ -85,32 +172,106 @@ Error vIntPretty(Value in, RichBlock b) {
 /*
  * VFloat
  */
+Value MkFloatFromStr(Str original) {
+    Str str = original;
+
+    char *end = NULL;
+    errno = 0;
+    f64 num = strtod(str.a, &end);
+    if (errno) {
+        Error err = LastErrNo();
+        return PackIface(Errorf(
+            "number", "can't parse %q: %w", original, err
+        ));
+    }
+    if (end != str.a + str.len) {
+        return PackIface(Errorf(
+            "number", "can't parse a float, extra symbols at the end: %s", original
+        ));
+    }
+
+    ValueFloatFmt fmt = {};
+    if (StrHasPrefix(str, S("-"))) {
+        str = SHIFT(str, 1);
+    } else if (StrHasPrefix(str, S("+"))) {
+        str = SHIFT(str, 1);
+        fmt.plus = true;
+    }
+    if (StrHasPrefix(str, S("0x"))) {
+        str = SHIFT(str, 2);
+        fmt.hex = true;
+        fmt.HEX = -1 != StrIndexAny(str, S("ABCDEF"));
+    }
+
+    i32 beforeDot = 0;
+    for (isize i = 0; i < str.len; i++) {
+        switch (str.a[i]) {
+        case '0' ... '9':
+        case 'A' ... 'D': case 'F':
+        case 'a' ... 'd': case 'f':
+            fmt.precision++;
+            continue;
+        case 'e': case 'E': {
+            if (fmt.hex) {
+                fmt.precision++;
+                continue;
+            } else {
+                fmt.exp = true;
+                fmt.EXP = str.a[i] == 'E';
+                i = str.len;
+                break;
+            }
+        }
+        case 'p': case 'P': {
+            fmt.exp = true;
+            fmt.EXP = str.a[i] == 'P';
+            i = str.len;
+            break;
+        }
+
+        case '.':
+            beforeDot = fmt.precision;
+        case '_':
+            continue;
+        }
+        assert(fmt.precision < 255);
+    }
+    if (fmt.exp) {
+        fmt.precision -= 1;
+    } else {
+        fmt.precision -= beforeDot;
+    }
+    Value result = MkFloat(num);
+    result._float.fmt = fmt;
+    return result;
+}
+
 Error vFloatToJSON(Value in, Writer w) {
     return FormatF64(w, F(), in._float.f);
 }
+
 Error vFloatFormat(Value in, struct Format, Writer w) {
     ValueFloatFmt fmt = in._float.fmt;
     if (isnormal(in._float.f)) {
-        if (in._float.f < 0) {
-            TRY(FPutLit("-", w));
-            in._float.f = -in._float.f;
-        } else if (fmt.plus) {
+        if (in._float.f > 0 && fmt.plus) {
             TRY(FPutLit("+", w));
         }
-        if (fmt.prefixZeroes) {
-            TRY(FRepeat(S("0"), fmt.prefixZeroes, w));
-        }
     }
 
-    TRY(FormatF64(w, F(), in._float.f));
-
-    if (isnormal(in._float.f) && fmt.suffixZeroes) {
-        if (trunc(in._float.f) == in._float.f) {
-            TRY(FPutLit(".", w));
-        }
-        TRY(FRepeat(S("0"), fmt.suffixZeroes, w));
+    struct Format f = F();
+    if (fmt.precision > 0) {
+        f.precision = fmt.precision;
+        f.approx = false;
     }
-    return NoError;
+    if (fmt.hex) {
+        f.verb = fmt.EXP ? 'A' : 'a';
+    } else if (fmt.exp) {
+        f.verb = fmt.EXP ? 'E' : 'e';
+    } else {
+        f.verb = 'f';
+    }
+
+    return FormatF64(w, f, in._float.f);
 }
 
 Error vFloatPretty(Value in, RichBlock b) {
