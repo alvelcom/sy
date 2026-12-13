@@ -754,6 +754,10 @@ static Error for1IterateBatch(struct forIterator *it, CONSUME Value batch) {
 }
 
 static Error forOverSource(VM *vm, NodeFor *f, Source source) {
+    if (!vm->inEnabled) {
+        return NoError;
+    }
+
     PUSH(Source, vm->in) = MkIface(EmptySource, (Empty *)NULL);
     PUSH(ARC *, vm->inFreer) = NULL;
 
@@ -1022,7 +1026,7 @@ static Error pipe_(VM *vm, NodeBinCmd *cmd) {
     pthread_join(arg.tc.tid, NULL);
     VMStatAdd(&vm->stat, arg.vm.stat);
 
-    return ErrJoin(err, ErrSkip(arg.err, ErrInterrupted));
+    return ErrJoin(err, ErrSkip(ErrSkip(arg.err, ErrInterrupted), ErrEnough));
 }
 
 static Error and(VM *vm, NodeBinCmd *cmd) {

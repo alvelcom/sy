@@ -714,7 +714,7 @@ static Error systemRun(void *self, VM *vm) {
         } else {
             execErr = Errorf("system", "%zs has been cooked", argv.a[0]);
         }
-        if (argv.len > 1) {
+        if (execErr.tab && argv.len > 1) {
             execErr = enrichError(execErr, argv);
         }
     }

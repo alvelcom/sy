@@ -89,10 +89,8 @@ Error ErrSkip(Error err, Error skip) {
     if (multi) {
         i32 j = 0;
         for (i32 i = 0; i < multi->len; i++) {
-            Error cur = multi->a[i];
-            if (ErrEq(cur, skip)) {
-                FREE(cur);
-            } else {
+            Error cur = ErrSkip(multi->a[i], skip);
+            if (err.tab) {
                 multi->a[j] = cur;
                 j++;
             }
@@ -112,10 +110,8 @@ Error ErrSkip(Error err, Error skip) {
 
     if (ErrEq(err, skip)) {
         FREE(err);
-        FREE(skip);
         return NoError;
     } else {
-        FREE(skip);
         return err;
     }
 }

@@ -218,7 +218,6 @@ static Error collapserSwitchToMultiline(TermCollapser *c) {
 static Error collapserTextEx(
     TermCollapser *c, TextStyle style, Str textOne, Str textMulti
 ) {
-
     if (!c->mustBeMultiLine) {
         Error err = blockText(&c->one.block, style, textOne);
         if (ErrEq(err, ErrEnough)) {
