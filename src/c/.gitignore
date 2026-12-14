@@ -8,4 +8,7 @@ tmp
 cmd/sy/sy
 cmd/sy/sy.strip
 cmd/sy/sy.strip
-cmd/sy/build_info.c
+sy.debug
+sy.small
+sy.release
+*.info

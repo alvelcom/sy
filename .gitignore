@@ -1,8 +1,9 @@
 *.o
 *.a
-sysh
 *.gz
 *.perf
 pkg.deps
 collapsed
 __pycache__
+.cache
+releng/config.json

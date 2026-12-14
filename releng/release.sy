@@ -1,0 +1,438 @@
+#!/usr/bin/env sy
+# build and release tool
+#
+# This script can be used to create releases
+
+if (fails? os stat releng) or (fails? os stat src/c) {
+    panic "please run this script from the repo root"
+}
+
+if (fails? os stat releng/config.json) {
+    put {} | to json > releng/config.json
+}
+
+$prefix := ".cache/release"
+$hosts := configuration (from json < releng/config.json)
+$semver := git-version
+
+fn git-version {
+    (dashes)["v{(semver)$version}", (int)$commits, "g$commit"] := git describe --match "v*" --long HEAD
+    if $commits > 0 {
+        $version.patch += 1
+        $version.preRelease = "dev.$commits.$commit"
+    }
+    put $version@semver
+}
+
+# add new build environment to the configuration
+#
+# Build environment is used to build syshell for different OSes and
+# architectures. Build environments can be local, accessed over SSH, or created
+# temporarily via docker.
+#
+# Each build environment must have a unique name.
+fn main env add
+    --local  (bool)$local # build locally
+    --docker $dockerImage # build in a docker container
+    --ssh    $ssh         # build remotely over ssh
+
+    # extra options
+    --libc       $libc         # linux specific
+    --build-opts $buildOpts... # options to pass to src/c/b.sy
+    --target     $targetArch   # used for cross-compilation
+    --make       $make         # specify gmake for macOS/BSD
+    --workdir    $workdir      # build in another dir, not in /tmp/sy
+    --setup      $setup...     # run this commands on bootstrap
+
+    # env-type specific options
+    --dockerfile $dockerFile # if --docker image doesn't exist, build it first
+    --ssh-port   $sshPort    # specify, if using non-standard ssh port
+
+    $name
+    $arch
+    $os
+{
+    $template := {
+        local: $local,
+        docker: $dockerImage,
+        ssh: $ssh,
+
+        arch: $arch,
+        os: $os,
+
+        libc: $libc,
+        buildOpts: $buildOpts,
+        target: $targetArch,
+        workdir: $workdir,
+        setup: $setup,
+        dockerfile: $dockerFile,
+        sshPort: $sshPort,
+    }
+    $cfg := {}
+    for $key, $value in $template if $value != null {
+        $cfg[$key] = $value
+    }
+    $hosts[$name] = $cfg
+    print $hosts@json > releng/config.json
+}
+
+# list currently configured build environments
+fn main env list {
+    for $name, $e in $hosts {
+        $row := {
+            Name: $name,
+            Arch: $e.arch,
+            OS: $e.os,
+        }
+        if "local" in $e {
+            $row.Type = "local"
+            $row.Via = ""
+        } else if "docker" in $e {
+            $row.Type = "docker"
+            $row.Via = $e.docker
+        } else if "ssh" in $e {
+            $row.Type = "ssh"
+            $row.Via = $e.ssh
+        }
+        put $row
+    } | to columns
+}
+
+# prepare the environment
+fn main env bootstrap $name {
+    $host := acquire $name
+    defer release $host
+
+    bootstrap $host
+}
+
+# show compiled binaries
+fn main list {
+    glob ./$prefix/*.info
+        | for $file {
+            $info := from json < $file
+            put {
+                Config: $info.name,
+                Version: $info.sy + "  ",
+                MB: $info.size / 1024 / 1024,
+            }
+        }
+        | to columns
+}
+
+
+# build a binary in the specified environments
+fn main build
+    -c|--configuration $cfgs... # release, debug, or small. Can be specified multiple times
+    $envs...
+{
+    $cfgs ??= list release debug small
+
+    for $name in $envs {
+        $host := acquire $name
+        defer release $host
+
+        mkdir -p $prefix
+
+        upload-sources $host
+
+        for $cfg in $cfgs {
+            remote $host
+                "cd syshell"
+                "./b.sy --version $semver {$host.buildOpts@shlex} $cfg"
+
+            if $host.target == $host.arch {
+                remote $host
+                    "cd syshell"
+                    "cp -v ./sy.$cfg {$host.workdir}/bin/"
+            }
+
+            $tmp := "$prefix/sy.$name.$cfg.info"
+            copy-from $host syshell/sy.$cfg.info $tmp
+            $info := from json < $tmp
+            mv $tmp "$prefix/sy+{$info.name}.info"
+
+            copy-from $host
+                syshell/sy.$cfg
+                "$prefix/sy+{$info.name}"
+        }
+    }
+}
+
+# create release tarballs
+fn main release $folder {
+    $builds := {}
+    $targets := []
+    $dir := pwd
+    cd $prefix
+    $jsons := [glob *.info]
+    cd $dir
+
+    for "sy+$name.info" in $jsons {
+        $build := from json < "$prefix/sy+$name.info"
+        if "platform" not in $build {
+            $build.platform = $build.plaform
+        }
+        if $build.sy == $semver {
+            $builds[$name] = $build
+            if ".release" in $name {
+                "$target.release" := $name
+                $targets[] = $target
+            }
+        }
+    }
+
+    for $name, $build in $builds -> {
+            Config: $name,
+            Version: $build.sy,
+            Size: (printf "%.2fMB" ($build.size / 10**6))
+        } | to columns
+
+    mkdir -p $folder
+
+    $index := {
+        macos: {},
+        linux: {},
+        freebsd: {},
+    }
+
+    for _, $info in $builds -> noout! get-carapace $info.arch $info.platform
+
+    for $target in $targets -> wrap mk-release $target $builds $folder
+        | jobs run
+        | sort
+        | for [$target, $info, $tar] {
+            $info.tar = $tar
+            $index[$info.platform][$target] = $info
+        }
+
+    print $index@json > "$folder/index.json"
+}
+
+fn mk-release $target $builds $folder {
+    $files := {
+        "LICENSE.lgpl3":              "sy/LICENSE",
+        "$prefix/sy+$target.release": "sy/sy",
+    }
+    if "$target.debug" in $builds {
+        $files["$prefix/sy+$target.debug"] = "sy/sy.debug"
+    }
+    if "$target.small" in $builds {
+        $files["$prefix/sy+$target.small"] = "sy/sy.small"
+    }
+    $info := $builds[$target + ".release"]
+    $carapace := get-carapace $info.arch $info.platform
+    if $carapace != null {
+        $files[$carapace] = "sy/carapace"
+    }
+
+    $tar := "sy-$semver+$target.tar.xz"
+    mk-tar "$folder/$tar" $files
+    put $target $info $tar
+}
+
+fn mk-tar $output $input {
+    $files := []
+    $opts := []
+    for $src, $dst in $input {
+        $files[] = $src
+        $opts += list --transform "s,^$src\$,$dst,"
+    }
+    tar --create
+        --format pax
+        --file $output
+        --auto-compress
+        --owner 0 --group 0
+        --numeric-owner
+        --no-xattr
+        --no-selinux
+        --no-acls
+        $opts...
+        $files...
+}
+
+fn mk-source-tar {
+    tar --create
+        --file .cache/syshell.tar.gz
+        --auto-compress
+        --exclude "*.o"
+        --exclude "perf*"
+        --exclude "pkg.test"
+        --exclude ".build"
+        --exclude "__pycache__"
+        --exclude "sysh*"
+        --exclude ".gdb_history"
+        --exclude "*.profraw"
+        --exclude "*.profdata"
+        --exclude "*.csv"
+        --exclude "*.gz"
+        --exclude "*.a"
+        --exclude "*.so"
+        --exclude "*.swp"
+        --exclude "*.swo"
+        --exclude "sy.strip"
+        --exclude "src/c/sy"
+        --no-xattr
+        --no-selinux
+        --no-acls
+        --transform "s,^src/c,syshell,"
+        src/c
+}
+
+fn upload-sources $host {
+    mk-source-tar
+    copy-to $host .cache/syshell.tar.gz
+    remote $host
+        "rm -rf syshell"
+        "tar -xzf syshell.tar.gz"
+}
+
+fn bootstrap $host {
+    log "Bootstrapping {$host.os}/{$host.arch}"
+    remote $host
+    upload-sources $host
+
+    remote $host
+        'export PATH="/opt/homebrew/bin:$PATH"'
+        "cd syshell"
+        "{$host.make} -j8 sy"
+        "mkdir -p {$host.workdir}/bin"
+        "cp -v ./sy {$host.workdir}/bin/sy"
+}
+
+fn get-carapace $arch $os {
+    $vsn := "1.8.6"
+    $lastname := "carapace-$vsn+$arch.$os"
+    $name := "$prefix/$lastname"
+
+    if (ok? os stat $name) {
+        put $name
+        return
+    }
+
+    $goarch := {
+        "x86_64":  "amd64",
+        "aarch64": "arm64",
+    }
+    $goos := {
+        "macos": "darwin",
+        "linux": "linux",
+    }
+    if $arch not in $goarch or $os not in $goos {
+        put null
+        return
+    }
+    $arch, $os = $goarch[$arch], $goos[$os]
+    log "Downloading carapace $vsn for $os/$arch"
+    $link := "https://github.com/carapace-sh/carapace-bin/releases/download/v$vsn/carapace-bin_{$vsn}_{$os}_{$arch}.tar.gz"
+    curl -sL $link
+        | tar --extract -z
+              --file -
+              -C $prefix
+              --transform "s,^carapace\$,$lastname.tmp,"
+              carapace
+    mv "$prefix/$lastname.tmp" $name
+    put $name
+}
+
+# Infra
+
+fn configuration $cfg {
+    $result := {}
+
+    for $name, $spec in $cfg {
+        $spec.make ??= "make"
+        $spec.target ??= $spec.arch
+        if $spec.target == $spec.arch {
+            $spec.workdir ??= "/tmp/sy"
+        } else {
+            $spec.workdir ??= "/tmp/sy-{$spec.target}"
+        }
+        $spec.setup ??= []
+        $spec.buildOpts ??= []
+        if "ssh" in $spec {
+            $spec.port ??= 22
+        }
+
+        $result[$name] = $spec
+    }
+
+    put $result
+}
+
+fn acquire $name {
+    if $name not in $hosts {
+        panic "bad name: $name"
+    }
+
+    $host := $hosts[$name]
+    if "docker" in $host {
+        if (fails? docker image inspect $host.docker) {
+            docker image build -t $host.docker -f "target/{$host.dockerfile}" target
+        }
+        $host.container = docker run -d $host.docker
+            sh -c 'while sleep 3600; do :; done'
+
+        bootstrap $host
+    }
+    put $host
+}
+
+fn release $host {
+    if "docker" in $host {
+        noout! docker rm -f $host.container
+    }
+}
+
+fn remote $host $commands... {
+    $cmd := str join " && "
+        "mkdir -p {$host.workdir}/bin/"
+        "cd {$host.workdir}"
+        "export PATH=\"\$PATH:{$host.workdir}/bin\""
+        $host.setup...
+        $commands...
+
+    if "ssh" in $host {
+        $port := []
+        if $host.port != 22 {
+            $port = list -p $host.port
+        }
+        ssh $port... $host.ssh "sh -c '$cmd'"
+    } else if "local" in $host {
+        sh -c $cmd
+    } else if "docker" in $host {
+        docker exec $host.container sh -c $cmd
+    }
+}
+
+fn copy-to $host $local $remote? {
+    $remote ??= ""
+
+    if "ssh" in $host {
+        $port := []
+        if $host.port != 22 {
+            $port = list -P $host.port
+        }
+        scp $port... $local "{ $host.ssh }:{ $host.workdir }/$remote"
+    } else if "local" in $host {
+        cp $local "{ $host.workdir }/$remote"
+    } else if "docker" in $host {
+        docker cp $local "{ $host.container }:{ $host.workdir }/$remote"
+    }
+}
+
+fn copy-from $host $remote $local? {
+    $local ??= "."
+
+    if "ssh" in $host {
+        $port := []
+        if $host.port != 22 {
+            $port = list -P $host.port
+        }
+        scp $port... "{ $host.ssh }:{ $host.workdir }/$remote" $local
+    } else if "local" in $host {
+       cp -v "{$host.workdir}/$remote" $local
+    } else if "docker" in $host {
+        docker cp "{ $host.container }:{ $host.workdir }/$remote" $local
+    }
+}

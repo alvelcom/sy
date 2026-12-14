@@ -61,7 +61,7 @@ fn main {
 }
 
 fn meta $rst {
-    $block := (pandoc -t json $rst | from json).blocks[0]
+    $block := (pandoc -t json $rst | jq . | from json).blocks[0]
 
     "$name.rst" := $rst
     $meta := { html: "/$name.html" }

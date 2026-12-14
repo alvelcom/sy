@@ -1,0 +1,72 @@
+#!/usr/bin/env sy
+
+$folder := "web/dev-builds/"
+$index  := "$folder/index.json"
+$html   := "dev-builds-list.html"
+
+fn main {
+    if (fails? os stat $index) {
+        print "<p>No builds found</p>" > $html
+        return
+    }
+
+    gentable (from json < $index) > $html
+}
+
+fn gentable $platforms {
+    $highlighted := list aarch64.macos x86_64.linux_glibc
+
+    $semver := for _, $p in $platforms ->
+        for _, $info in $p -> $info.sy:semver | min
+    $date   := for _, $p in $platforms ->
+        for _, $info in $p -> $info.ts:utc | min
+
+    print "<ul>"
+    print "<li><b>Version</b>: {$semver@semver}</li>"
+    print "<li><b>Built at</b>: {$date@utc:colons[..-1]@colons} UTC</li>"
+    print "</ul>"
+
+    print "<table>"
+    print "<tr>"
+    put OS Arch libc Links Size Notes | for $t -> "<th>$t</th>"
+    print "</tr>"
+    for $name, $platform in $platforms {
+        $firstInGroup := true
+        for $target, $info in $platform {
+            if $firstInGroup {
+                print "<tr class=\"download-group\">"
+                print "<td rowspan=\"{ len $platform }\">$name</td>"
+                $firstInGroup = false
+            } else {
+                print "<tr>"
+            }
+            print "<td>{ $target:dots[0] }</td>"
+            print "<td>{ $target:dots[1]:underscores[1..]@spaces }</td>"
+            $style := ""
+            if $target in $highlighted {
+                $style = "style=\"font-weight: bold;\""
+            }
+            print "<td><a href=\"{ $info.tar }\" $style>Download</a></td>"
+
+            $size := (os stat "$folder/{$info.tar}").size
+            $MB  := $size // 1024 // 1024
+            $MB1 := $size % (1024 * 1024) // 1024 // 100
+            print "<td>$MB.{$MB1}MB</td>"
+
+            print "<td>"
+            if "min-macos" in $info {
+                print macOS "≥" $info["min-macos"]
+            } else if "min-glibc" in $info {
+                print glibc "≥" $info["min-glibc"]
+            } else if "min-freebsd-abi" in $info {
+                # FBSD_1.0 is FreeBSD 7, since then both versions are
+                # bumped each release
+                print FreeBSD "≥"
+                    ($info["min-freebsd-abi"]:semver.minor + 7)
+            }
+            print "</td></tr>"
+        }
+    }
+    print "</table>"
+}
+

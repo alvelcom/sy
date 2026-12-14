@@ -1,0 +1,87 @@
+{
+  "local": {
+    "local": true,
+    "arch": "x86_64",
+    "os": "linux",
+    "libc": "glibc",
+    "make": "make",
+    "target": "x86_64",
+    "workdir": "/tmp/sy"
+  },
+  "local_alpine": {
+    "docker": "alpine-build",
+    "dockerfile": "Dockerfile.alpine-build",
+    "arch": "x86_64",
+    "os": "linux",
+    "libc": "musl",
+    "buildOpts": [
+      "--lto=false"
+    ],
+    "make": "make",
+    "target": "x86_64",
+    "workdir": "/tmp/sy"
+  },
+  "local_alpine_static": {
+    "docker": "alpine-build",
+    "dockerfile": "Dockerfile.alpine-build",
+    "arch": "x86_64",
+    "os": "linux",
+    "libc": "musl",
+    "buildOpts": [
+      "--lto=false",
+      "--static"
+    ],
+    "make": "make",
+    "target": "x86_64",
+    "workdir": "/tmp/sy"
+  },
+  "mac_intel": {
+    "ssh": "...",
+    "make": "gmake",
+    "arch": "x86_64",
+    "os": "macos",
+    "buildOpts": [
+      "--asan=false"
+    ],
+    "setup": [
+      "export PATH=\"/usr/local/opt/llvm/bin:$PATH\"",
+      "export SYSROOT=\"$(xcrun --sdk macosx --show-sdk-path)\""
+    ],
+    "target": "x86_64",
+    "workdir": "/tmp/sy",
+    "port": 22
+  },
+  "mac_intel_arm": {
+    "ssh": "...",
+    "make": "gmake",
+    "arch": "x86_64",
+    "target": "aarch64",
+    "os": "macos",
+    "buildOpts": [
+      "--asan=false",
+      "--target",
+      "aarch64",
+      "--CC",
+      "clang -arch arm64"
+    ],
+    "setup": [
+      "export PATH=\"/usr/local/opt/llvm/bin:$PATH\"",
+      "export SYSROOT=\"$(xcrun --sdk macosx --show-sdk-path)\""
+    ],
+    "workdir": "/tmp/sy-aarch64",
+    "port": 22
+  },
+  "freebsd_intel": {
+    "ssh": "...",
+    "make": "gmake",
+    "arch": "x86_64",
+    "os": "freebsd",
+    "buildOpts": [
+      "--compiler", "gcc",
+      "--asan=false",
+      "--lto=false"
+    ],
+    "target": "x86_64",
+    "workdir": "/tmp/sy"
+  }
+}
