@@ -67,3 +67,6 @@ rune RuneMirrorRight(rune c);
 
 i8    RuneMonoWidth(rune c);
 isize StrMonoWidth(Str s);
+
+#define BadRune ((rune)0xFFFD)
+#define MaxRune ((rune)0x10FFFF)

@@ -26,11 +26,11 @@ Value MkSemVer(
 ) {
     if (preRelease.len > 0) {
         assert(preRelease.len > 1);
-        assert(StrHasPrefix(preRelease, S("-")));
+        assert(!StrHasPrefix(preRelease, S("-")));
     }
     if (build.len > 0) {
         assert(build.len > 1);
-        assert(StrHasPrefix(build, S("+")));
+        assert(!StrHasPrefix(build, S("+")));
     }
     struct SVersion *s = (void *)ZAlloc(z, VVersion, ZSIZEOF(struct SVersion));
     s->refsBegin = ZOFFSETOF(struct SVersion, preRelease);

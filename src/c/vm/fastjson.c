@@ -41,11 +41,17 @@ static Error mkUnexpectedError(Reader r, Str s) {
         joiner = S(", ");
     }
     Error err = {};
-    char c = ReaderPeekChar(r, &err);
+    unsigned char c = ReaderPeekChar(r, &err);
     FREE(err);
+
+    Bytes context = SLICE_TRUNCATE(*r.self, 16);
+    isize offset = (intptr_t)context.a & 0xF;
+    context.a -= offset;
+    context.len += offset;
+
     return Errorf(
         "json", "json: unexpected byte '%c' (0x%02x) in %yq%s%s",
-        c, c, SLICE_TRUNCATE(*r.self, 10), joiner, s
+        c, c, context, joiner, s
     );
 }
 

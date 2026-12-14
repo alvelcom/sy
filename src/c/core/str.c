@@ -10,11 +10,12 @@
 #include "core/simd.h"
 #include "core/str.h"
 #include "core/strbuf.h"
+#include "core/unicode.h"
 
 rune StrNextRune(Str sb, isize *pos) {
     assert(sb.a != 0);
     isize tmp = 0;
-    if (pos == 0)       { pos = &tmp; }
+    if (pos == NULL)    { pos = &tmp; }
     if (*pos >= sb.len) { return 0;   }
 
     u8 *base = (u8 *)sb.a + *pos;
@@ -51,9 +52,8 @@ rune StrNextRune(Str sb, isize *pos) {
 #   undef test
 #   undef take
 
-    Str x = SLICE_TRUNCATE(SUBSLICE(sb, *pos, sb.len), 30);
-    Printf("x = %q, pos = %zd\n", sb, *pos);
-    PANICF("bad bytes: %q", x);
+    *pos += 1;
+    return BadRune;
 }
 
 bool StrEqual(Str a, Str b) {
