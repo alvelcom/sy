@@ -3,7 +3,7 @@ sy·shell is a system shell for scripting and interactive use, positioned
 between traditional shells such as bash, zsh or fish and general-purpose
 languages like Python and Go.
 
-[Tutorial](https://syshell.org/tutorial/intro.html) [Comparison](https://syshell.org/tutorial/compare.html) [Install](src/c/README.md)
+[Tutorial](https://syshell.org/tutorial/intro.html) [Comparison](https://syshell.org/tutorial/compare.html) [Install](https://syshell.org/dev-builds/)
 
 ```
 $tag := git describe --tags --abbrev=0
@@ -170,4 +170,7 @@ Alpha Release
 LGPLv3
 
 ## Next Steps
-Read the [tutorial](https://syshell.org/tutorial/intro.html) or [install](src/c/README.md).
+Read the
+[tutorial](https://syshell.org/tutorial/intro.html),
+[install](https://syshell.org/dev-builds/) or
+[build from source](src/c/README.md).
