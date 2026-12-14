@@ -100,9 +100,9 @@ Maps preserve insertion order, which matters when round-tripping config files::
            metadata: { name: "busybox" },
       }
 
-The part that matters most when coming from other languages like Python: from
-the language perspective, **thare are no references, only values**, so mutating
-one variable never changes the other::
+The part that matters most when coming from other languages like Python:
+most of the types (including lists and maps) behave like value types, not
+reference types. It means that mutating one variable never changes the other::
 
     >> $pod2 := $pod
     >> $pod2.metadata.name = "postgres"
@@ -136,7 +136,6 @@ lists, numbers — not text that has to be re-parsed at each stage::
     $x, $y := generate-assets
     # $x is a map, $y is a list
 
-
 :builtin:`from` is the bridge between two worlds, for example
 :builtin:`from csv`  turns a stream of raw CSV lines from an external program
 into a stream of maps::
@@ -166,6 +165,37 @@ name and display it in columns::
     Tokyo     Japan
     Seoul     Korea, South
     Manila    Philippines
+
+Command Output Capture
+----------------------
+
+If a command is expected to print a single output line, it's best to use
+:sym:`()`::
+
+    print "Current version is" (git describe HEAD)
+
+If the command returns zero, two or more than two lines, it will be treated as
+an error. If number of output lines is unknown, it's best to use :sym:`[]`::
+
+    print "The repo has the following tags:" [git tag]
+
+``[git tag]`` executes the command and captures its output as a list of
+strings::
+
+    The repo has the following tags: ["v0.1", "v0.2", "v0.3"]
+
+Syntactically :sym:`[]` works similar to :sym:`()`: whether it is a command or
+expression inside the brackets is decided on the left-most symbols: if it's a
+word, then it's a command, it's a special character lile quote or dollar, then
+it's a expression::
+
+    print [git tag]   # a command capture
+    print ["git tag"] # a list with a single string
+    print [1 + 2, { key: "value" }] # list with a number and a map
+
+It's completely fine to use ``|`` or redirects inside::
+
+    $cities := [cat city-countries.csv | from csv | sort $.country]
 
 Formatters: the ``:``/``@`` pair
 --------------------------------
@@ -202,7 +232,7 @@ Formatters also work on the left side of an assignment, e.g. JSON can be
 modified in-place::
 
     >> $data := "{\"metadata\":{\"name\": \"nginx\"}}"
-    >> $data:json.metadata.labels = {} 
+    >> $data:json.metadata.labels = {}
     >> print $data
     {"metadata":{"name": "nginx", "labels": {}}}
 
@@ -213,7 +243,7 @@ The ``colons`` formatter works with colon-separated strings, which are used
 for the ``PATH`` environment variable or in the ``/etc/passwd`` file.
 
 .. code::
-   
+
     >> put $env.PATH
     /usr/local/bin:/usr/bin:/bin
     >> put $env.PATH:colons[0]
