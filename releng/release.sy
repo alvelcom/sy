@@ -368,7 +368,7 @@ fn acquire $name {
     $host := $hosts[$name]
     if "docker" in $host {
         if (fails? docker image inspect $host.docker) {
-            docker image build -t $host.docker -f "target/{$host.dockerfile}" target
+            docker image build -t $host.docker -f "releng/{$host.dockerfile}" target
         }
         $host.container = docker run -d $host.docker
             sh -c 'while sleep 3600; do :; done'
