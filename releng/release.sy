@@ -373,7 +373,7 @@ fn acquire $name {
         $host.container = docker run -d $host.docker
             sh -c 'while sleep 3600; do :; done'
 
-        bootstrap $host
+        bootstrap $host > /dev/stderr
     }
     put $host
 }

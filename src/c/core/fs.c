@@ -10,14 +10,50 @@
 #include "core/fs.h"
 #include "core/str.h"
 
+#if defined(__MACH__)
+#   include <mach-o/dyld.h>
+
+    static bool getSelf(char *buf, isize size) {
+        u32 len = size;
+        return 0 != _NSGetExecutablePath(buf, &len);
+    }
+#elif defined(__linux__)
+
+    static bool getSelf(char *buf, isize size) {
+        isize len = readlink("/proc/self/exe", buf, size);
+        if (len > 0) {
+            assert(len < size);
+            buf[len] = '\0';
+        }
+        return len < 0;
+    }
+#elif defined(__FreeBSD__)
+#   include <sys/sysctl.h>
+#   include <sys/types.h>
+
+    static isize getSelf(char *buf, isize size) {
+        int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1 };
+        usize len = size;
+        return sysctl(mib, 4, buf, &len, NULL, 0) != 0;
+    }
+#else
+#   error "unsupported platform"
+#endif
+
 ZStr BinaryFolder(Arena *a) {
     char buf[PATH_MAX];
-    isize len = readlink("/proc/self/exe", buf, sizeof(buf));
-    if (len < 0) {
-        Panicf("can't get folder: %w", LastErrNo());
+    errno = 0;
+    if (getSelf(buf, sizeof(buf))) {
+        Panicf("can't get executable path: %w", LastErrNo());
     }
-    return PathJoin(a, (Str){ buf, len }, S(".."));
+
+    char resolved[PATH_MAX];
+    if (realpath(buf, resolved) == NULL) {
+        Panicf("can't resolve executable path: %w", LastErrNo());
+    }
+    return PathJoin(a, InplaceStr(resolved), S(".."));
 }
+
 
 // PathJoin takes a canonical absolute path and appends a relative or absolute
 // path with potential .. or . inside
