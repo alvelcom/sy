@@ -1120,8 +1120,11 @@ static Error redirect(VM *vm, NodeRedirect *redir) {
 
     T2(int, Error) ret = OpenAt(vm->cwd.v, fileName.v, O_CLOEXEC | O_NONBLOCK | flags, 0644);
     MClean(&fileName);
-    TRY(ret._2);
     int fd = ret._1;
+    err = ret._2;
+    if (err.tab) {
+        return enrich(vm, redir->base.range, err);
+    }
 
     switch (redir->direction) {
     case NRTo:     return redirectStdout(vm, fd, redir->cmd);
