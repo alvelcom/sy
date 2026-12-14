@@ -816,7 +816,7 @@ static always_inline Value MkStr(Zone *z, Str s) {
         v = u8x16LoadU(s.a);
     } else {
         // the string fits inside s single 16-byte chunk
-        v = u8x16Load((intptr_t)s.a &~ 0xF);
+        v = u8x16Load((void *)((intptr_t)s.a &~ 0xF));
         v = u8x16ShiftRight(v, ((intptr_t)s.a & 0xF));
     }
     v = u8x16ShiftLeft(v, 1);
