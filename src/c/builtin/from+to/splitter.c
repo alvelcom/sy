@@ -74,7 +74,7 @@ static Error split(void *self, VM *vm, i32 inLen) {
         .buf = { buf, 0, sizeof(buf) },
         .w = MkFunc(DirectWriter, splitWrite, &state),
     };
-    Error err = VTermWrite(v, MkIface(BufferedWriter, &bio));
+    Error err = VStrRawWrite(v, MkIface(BufferedWriter, &bio));
     err = ErrJoin(err, BufferedWriter.Flush(&bio));
 
     ZVALUES_APPEND(vm->zone, state.out, MkStrFromBytes(state.current));
