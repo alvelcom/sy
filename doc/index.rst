@@ -47,9 +47,12 @@ Examples
 Next Steps
 ----------
 
-Read a :tutorial:`language intro <intro>`, `install`_ or `check sources`_.
-You can also leave `a feedback`_.
+* Read a :tutorial:`language intro <intro>`, `install`_ or `check sources`_.
+* For the AI, there's a `single page markdown`_ docs version.
+* You can also leave `a feedback`_.
 
 .. _install: /dev-builds/
 .. _check sources: https://github.com/alvelcom/sy
+.. _single page markdown: /singlepage.md
 .. _a feedback: https://forms.gle/N2TzVLSHVZHbYLfh9
+
