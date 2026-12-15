@@ -1676,7 +1676,7 @@ static void refreshLine(struct bestlineState *l, bool force, bool updateCursor) 
         abAppendw(&ab, 'A'); /* cursor up clamped */
     }
 
-    if (l->hasReflow == 0) {
+    if (l->hasReflow == 0 || l->lastCursorPos.y == 0) {
         abAppendw(&ab, '\r');
     } else {
         // make sure the line before the prompt was terminated with \n,
@@ -1849,6 +1849,7 @@ static void bestlineEditEof(struct bestlineState *l) {
 
 static void bestlineEditRefresh(struct bestlineState *l) {
     bestlineClearScreen(l->ofd);
+    l->lastCursorPos = (Coords){ 0, 0 };
     bestlineRefreshLine(l);
 }
 
@@ -2471,7 +2472,6 @@ static ssize_t bestlineEdit(
 
     abInit(&l.full);
     bestlineHistoryAdd("");
-    bestlineWriteStr(l.ofd, promptnotnull);
     init = init ? init : "";
     bestlineEditInsert(&l, init, strlen(init));
 
