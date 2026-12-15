@@ -26,70 +26,75 @@ TYPE_INFO_IFACE(Reader);
  * FD reader and writer
  */
 
-// fdWaitToRead takes O_NONBLOCK fd and waits until it becomes readable or 
-// when it timed out (if deadline is set to a positive number).
-//
-// In case of spurious wake-ups by signals, fdWaitToRead returns with no error.
-static Error fdWaitToRead(int fd, monotonic deadline) {
-    struct timespec timeout, *timeoutPtr = NULL;
-    if (deadline > 0) {
-        duration left = -SINCE(deadline);
-        if (left < 0) {
-            return ErrDeadline;
-        }
-        timeout = (struct timespec){ left/Second, left%Second/Nanosecond };
-        timeoutPtr = &timeout;
-    }
+#if !defined(__APPLE__)
 
-    int nevents;
-#   if !defined(__APPLE__)
+    static int pollToRead(int fd, struct timespec *timeoutPtr) {
         struct pollfd spec = {
             .fd = fd,
             .events = POLLIN,
         };
-        nevents = ppoll(&spec, 1, timeoutPtr, &cancelSigSet);
-#   else
-        fd_set fds;
-        FD_ZERO(&fds);
-        FD_SET(fd, &fds);
-        nevents = pselect(fd + 1, &fds, NULL, NULL, timeoutPtr, &cancelSigSet);
-#   endif
-
-    if (unlikely(nevents < 0 && errno != EINTR)) {
-        return ErrNo(errno);
-    }
-    return NoError;
-}
-
-static Error fdWaitToWrite(int fd, monotonic deadline) {
-    struct timespec timeout, *timeoutPtr = NULL;
-    if (deadline > 0) {
-        duration left = -SINCE(deadline);
-        if (left < 0) {
-            return ErrDeadline;
-        }
-        timeout = (struct timespec){ left/Second, left%Second/Nanosecond };
-        timeoutPtr = &timeout;
+        return ppoll(&spec, 1, timeoutPtr, &cancelSigSet);
     }
 
-    int nevents;
-#   if !defined(__APPLE__)
+    static int pollToWrite(int fd, struct timespec *timeoutPtr) {
         struct pollfd spec = {
             .fd = fd,
             .events = POLLOUT,
         };
-        nevents = ppoll(&spec, 1, timeoutPtr, &cancelSigSet);
-#   else
+        return ppoll(&spec, 1, timeoutPtr, &cancelSigSet);
+    }
+
+#else
+
+    static int pollToRead(int fd, struct timespec *timeoutPtr) {
         fd_set fds;
         FD_ZERO(&fds);
         FD_SET(fd, &fds);
-        nevents = pselect(fd + 1, NULL, &fds, NULL, timeoutPtr, &cancelSigSet);
-#   endif
+        return pselect(fd + 1, &fds, NULL, NULL, timeoutPtr, &cancelSigSet);
+    }
 
-    if (unlikely(nevents < 0 && errno != EINTR)) {
+    static int pollToWrite(int fd, struct timespec *timeoutPtr) {
+        fd_set fds;
+        FD_ZERO(&fds);
+        FD_SET(fd, &fds);
+        return pselect(fd + 1, NULL, &fds, NULL, timeoutPtr, &cancelSigSet);
+    }
+
+#endif
+
+// fdWait takes fd and waits until it becomes readable or
+// when it timed out (if deadline is set to a positive number).
+static always_inline Error fdWait(
+    int fd, monotonic deadline,
+    bool isCancelled(),
+    int  poller(int fd, struct timespec *timeoutPtr)
+) {
+    for (;;) {
+        if (unlikely(isCancelled())) {
+            return ErrInterrupted;
+        }
+        struct timespec timeout, *timeoutPtr = NULL;
+        if (deadline > 0) {
+            duration left = -SINCE(deadline);
+            if (left < 0) {
+                return ErrDeadline;
+            }
+            timeout = (struct timespec){ left/Second, left%Second/Nanosecond };
+            timeoutPtr = &timeout;
+        }
+
+        int nevents = poller(fd, timeoutPtr);
+        if (nevents > 0) {
+            return NoError;
+        }
+        if (nevents == 0) {
+            return ErrDeadline;
+        }
+        if (errno == EINTR) {
+            continue;
+        }
         return ErrNo(errno);
     }
-    return NoError;
 }
 
 static Error fdRead(void *self, Bytes *buf, monotonic deadline) {
@@ -99,9 +104,7 @@ static Error fdRead(void *self, Bytes *buf, monotonic deadline) {
     assert(space.len > 0);
 
     for (;;) {
-        if (unlikely(IsThreadCanceled())) {
-            return ErrInterrupted;
-        }
+        TRY(fdWait(fd, deadline, IsThreadCanceled, pollToRead));
 
         isize count = read(fd, space.a, space.len);
         if (count > 0) {
@@ -113,16 +116,11 @@ static Error fdRead(void *self, Bytes *buf, monotonic deadline) {
         }
 
         switch (errno) {
-        default:
-            return ErrNo(errno);
-
+        default: return ErrNo(errno);
         case EINTR:
-            continue;
-
         case EAGAIN:
+            continue;
         }
-
-        TRY(fdWaitToRead(fd, deadline));
     }
 }
 
@@ -133,9 +131,7 @@ static Error fdForceRead(void *self, Bytes *buf, monotonic deadline) {
     assert(space.len > 0);
 
     for (;;) {
-        if (unlikely(IsThreadForceStopped())) {
-            return ErrInterrupted;
-        }
+        TRY(fdWait(fd, deadline, IsThreadForceStopped, pollToRead));
 
         isize count = read(fd, space.a, space.len);
         if (count > 0) {
@@ -147,16 +143,11 @@ static Error fdForceRead(void *self, Bytes *buf, monotonic deadline) {
         }
 
         switch (errno) {
-        default:
-            return ErrNo(errno);
-
+        default: return ErrNo(errno);
         case EINTR:
-            continue;
-
         case EAGAIN:
+            continue;
         }
-
-        TRY(fdWaitToRead(fd, deadline));
     }
 }
 
@@ -164,9 +155,7 @@ static Error fdWrite(void *self, Bytes buf, isize *written) {
     int fd = (intptr_t)self;
     assert(buf.len >= 0);
     for (;;) {
-        if (IsThreadCanceled()) {
-            return ErrInterrupted;
-        }
+        TRY(fdWait(fd, 0, IsThreadCanceled, pollToWrite));
 
         errno = 0;
         isize count = write(fd, buf.a, buf.len);
@@ -183,11 +172,10 @@ static Error fdWrite(void *self, Bytes buf, isize *written) {
         switch (errno) {
         default:    return ErrNo(errno);
         case EPIPE: return ErrEnough;
-        case EINTR: continue;
+        case EINTR:
         case EAGAIN:
+            continue;
         }
-
-        TRY(fdWaitToWrite(fd, 0));
     }
 }
 
@@ -195,9 +183,7 @@ static Error fdForceWrite(void *self, Bytes buf, isize *written) {
     int fd = (intptr_t)self;
     assert(buf.len >= 0);
     for (;;) {
-        if (IsThreadForceStopped()) {
-            return ErrInterrupted;
-        }
+        TRY(fdWait(fd, 0, IsThreadForceStopped, pollToWrite));
 
         errno = 0;
         isize count = write(fd, buf.a, buf.len);
@@ -214,11 +200,10 @@ static Error fdForceWrite(void *self, Bytes buf, isize *written) {
         switch (errno) {
         default:    return ErrNo(errno);
         case EPIPE: return ErrEnough;
-        case EINTR: continue;
+        case EINTR:
         case EAGAIN:
+            continue;
         }
-
-        TRY(fdWaitToWrite(fd, 0));
     }
 }
 

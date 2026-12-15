@@ -250,7 +250,7 @@ static T2(int, Error) getSourceFD(
 ) {
     if (s.tab == &EmptySource) {
         int fd = open("/dev/null", O_RDONLY | O_CLOEXEC);
-        if (fd <= 0) {
+        if (fd < 0) {
             return (T2(int, Error)){
                 -1, Errorf("open", "open /dev/null: %w", LastErrNo())
             };
@@ -268,7 +268,7 @@ static T2(int, Error) getSourceFD(
     }
 
     int fds[2];
-    if (pipe2(fds, O_CLOEXEC | O_NONBLOCK)) {
+    if (pipe2(fds, O_CLOEXEC)) {
         Error err = LastErrNo();
         return (T2(int, Error)){
             -1, Errorf("pipe", "can't create a pipe: %w", err)
@@ -311,11 +311,11 @@ static int directWriterExtractFD(DirectWriter w) {
 }
 
 static T2(int, Error) getSinkFD(
-    Sink *s, pid_t *pid, Jobs *cleanBefore, Jobs *cleanAfter, VMStat *vmStat
+    Sink *s, Jobs *cleanBefore, Jobs *cleanAfter, VMStat *vmStat
 ) {
     if (s->imp.tab == &EmptySinkImp) {
         int fd = open("/dev/null", O_WRONLY | O_CLOEXEC);
-        if (fd <= 0) {
+        if (fd < 0) {
             return (T2(int, Error)){
                 -1, Errorf("open", "open /dev/null: %w", LastErrNo())
             };
@@ -339,7 +339,7 @@ static T2(int, Error) getSinkFD(
     //  - fds[1] for an external process to write to;
     //  - fds[0] for us to read from.
     int fds[2];
-    if (pipe2(fds, O_CLOEXEC | O_NONBLOCK)) {
+    if (pipe2(fds, O_CLOEXEC)) {
         return (T2(int, Error)){
             -1, Errorf("pipe", "can't create a pipe: %w", LastErrNo())
         };
@@ -494,14 +494,6 @@ static void child(
 
     environ = env;
 
-    fcntl(0, F_SETFL, fcntl(0, F_GETFL, 0) & ~O_NONBLOCK);
-    fcntl(1, F_SETFL, fcntl(1, F_GETFL, 0) & ~O_NONBLOCK);
-    fcntl(2, F_SETFL, fcntl(2, F_GETFL, 0) & ~O_NONBLOCK);
-    if (errno) {
-        code = errno;
-        BytesWrite(&response, B("can't setup file descriptors"));
-        goto reportError;
-    }
 
     if (
         sigaction(SIGPIPE, &(struct sigaction){ .sa_handler = SIG_DFL }, NULL)
@@ -636,7 +628,7 @@ static Error systemRun(void *self, VM *vm) {
 
     pid_t pid = -1;
     int statusPipe[2] = {};
-    if (pipe2(statusPipe, O_CLOEXEC | O_NONBLOCK)) {
+    if (pipe2(statusPipe, O_CLOEXEC)) {
         Error err = LastErrNo();
         return Errorf("pipe", "can't create a pipe: %w", err);
     }
@@ -644,8 +636,8 @@ static Error systemRun(void *self, VM *vm) {
     APPEND_LOCAL(beforeWait, MkFDCloserJob(statusPipe[1]));
 
     T2(int, Error) in = getSourceFD(vm->in,  &beforeWait, &afterWait, &vm->stat);
-    T2(int, Error) out = getSinkFD(&vm->out, &pid, &beforeWait, &afterWait, &vm->stat);
-    T2(int, Error) err_ = getSinkFD(&vm->err,&pid, &beforeWait, &afterWait, &vm->stat);
+    T2(int, Error) out = getSinkFD(&vm->out, &beforeWait, &afterWait, &vm->stat);
+    T2(int, Error) err_ = getSinkFD(&vm->err,&beforeWait, &afterWait, &vm->stat);
 
     Error errJoin = ErrJoin3(in._2, out._2, err_._2);
     if (errJoin.tab) {

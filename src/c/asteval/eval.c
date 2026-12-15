@@ -1118,7 +1118,7 @@ static Error redirect(VM *vm, NodeRedirect *redir) {
     case NRFrom:   flags = O_RDONLY; break;
     }
 
-    T2(int, Error) ret = OpenAt(vm->cwd.v, fileName.v, O_CLOEXEC | O_NONBLOCK | flags, 0644);
+    T2(int, Error) ret = OpenAt(vm->cwd.v, fileName.v, O_CLOEXEC | flags, 0644);
     MClean(&fileName);
     int fd = ret._1;
     err = ret._2;

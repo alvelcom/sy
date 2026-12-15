@@ -25,10 +25,6 @@ ANSITerm StdTerm;
 
 static void init() __attribute__((constructor));
 static void init() {
-    fcntl(0, F_SETFL, O_NONBLOCK);
-    fcntl(1, F_SETFL, O_NONBLOCK);
-    fcntl(2, F_SETFL, O_NONBLOCK);
-
     if (isatty(0)) {
         StdTerm.in = MkFDReader(0);
         CAST(StdIn, BufferedReader)->r = MkIface(
@@ -44,6 +40,6 @@ static void init() {
         StdErr = MkIface(ANSITermErrWriter, &StdTerm);
     }
 
-    int fd = open("dbg", O_WRONLY | O_APPEND | O_CLOEXEC | O_NONBLOCK, 0644);
+    int fd = open("sy-debug.log", O_WRONLY | O_APPEND | O_CLOEXEC, 0644);
     StdDebug = MkFDWriter(fd);
 }

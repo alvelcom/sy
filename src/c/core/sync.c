@@ -150,7 +150,7 @@ void ThreadControlWait(ThreadControl *tc) {
     nsync_note_wait(tc->stopped, nsync_time_no_deadline);
 }
 
-static void cancelHandler(int signal) {}
+static void cancelHandler(int signal) { /* NOP */ }
 static void termHandler(int signal)   { ThreadControlStop(mainThread, TSCancelled); }
 static void intHandler(int signal) { 
     static monotonic lastHits[3];
