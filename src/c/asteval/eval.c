@@ -1104,12 +1104,48 @@ static Error forward(VM *vm, NodeForward *fwd) {
 }
 
 static Error redirect(VM *vm, NodeRedirect *redir) {
-    MemValue fileName = {};
-    Error err = EvalExpr(vm, &fileName, redir->file);
+    MemValue expr = {};
+    Error err = EvalExpr(vm, &expr, redir->file);
     if (err.tab) {
-        MClean(&fileName);
+        MClean(&expr);
         return err;
     }
+
+    const ValueTypeTab *tab = VTypeTab(expr.v);
+    if (redir->direction == NRTo && tab->AsSink != NULL) {
+        T3(SinkImp, ARCPtr, Error) ret = tab->AsSink(expr.v);
+        if (ret._3.tab) {
+            return enrich(vm, redir->base.range, err);
+        }
+
+        Sink saved = {};
+        SinkSaveState(&vm->out, &saved);
+        defer { SinkRestoreState(&vm->out, &saved); }
+        vm->out.imp = ret._1;
+        vm->out.arc = ret._2;
+
+        defer { ARCFree(ret._2); }
+
+        return UNTIL_ERROR(
+            EvalCmd(vm, redir->cmd),
+            SinkFlush(&vm->out)
+        );
+    }
+    if (redir->direction == NRFrom && tab->AsSource != NULL) {
+        T3(Source, ARCPtr, Error) ret = tab->AsSource(expr.v);
+        if (ret._3.tab) {
+            return enrich(vm, redir->base.range, err);
+        }
+        PUSH(Source, vm->in) = ret._1;
+        PUSH(ARC *, vm->inFreer) = ret._2;
+        defer { ARCFree(ret._2); }
+
+        return UNTIL_ERROR(
+            EvalCmd(vm, redir->cmd),
+            SinkFlush(&vm->out)
+        );
+    }
+
 
     int flags = 0;
     switch (redir->direction) {
@@ -1118,8 +1154,8 @@ static Error redirect(VM *vm, NodeRedirect *redir) {
     case NRFrom:   flags = O_RDONLY; break;
     }
 
-    T2(int, Error) ret = OpenAt(vm->cwd.v, fileName.v, O_CLOEXEC | flags, 0644);
-    MClean(&fileName);
+    T2(int, Error) ret = OpenAt(vm->cwd.v, expr.v, O_CLOEXEC | flags, 0644);
+    MClean(&expr);
     int fd = ret._1;
     err = ret._2;
     if (err.tab) {
@@ -1971,7 +2007,7 @@ static MemValue *selUpdatePath(
     VM *vm, SourceRange range, Error *err, MemValue *cur, Value CONSUME path
 ) {
     defer { VRelease(path); }
-    
+
     switch (VType(path)) {
     case VIndexIntAccessor: {
         isize index = ISIZE(path._int.i);

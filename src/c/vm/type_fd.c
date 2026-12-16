@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2024-2026 Pavel Khusainov
+
+#include "errno.h"
+#include "unistd.h"
+
+#include "core/freer.h"
+#include "core/hash.h"
+
+#include "vm/alloc.h"
+#include "vm/stream.h"
+#include "vm/value.h"
+
+// SFD owns a file descriptor
+struct ALIGN32 SFD {
+    STORED_HEADER;
+    int fd;
+
+    atomic bool closed;
+
+    DirectWriter writer;
+
+    ARC1 arc;
+
+    // TODO: buffering should be done on the thread level
+    char   buf[128];
+    struct BufferedReader bufReader;
+    Reader reader;
+};
+
+IMPLEMENT_PROTO(Freer, VFDFreer,    Stored);
+IMPLEMENT_PROTO(Freer, VFDFreerDec, Stored);
+
+Value MkVFD(Zone *z, int fd, bool isWriter) {
+    assert(fd >= 0);
+    struct SFD *s = (void *)ZAlloc(z, VFD, ZSIZEOF(struct SFD));
+    s->fd = fd;
+    if (isWriter) {
+        s->writer = MkFDWriter(fd);
+    } else {
+        s->bufReader = (struct BufferedReader){
+            .r = MkFDReader(fd),
+            .originalBuf = (Bytes){ s->buf, 0, sizeof(s->buf) },
+        };
+        s->reader = MkIface(BufferedReader, &s->bufReader);
+    }
+    s->closed = false;
+    s->arc = MkARC(false, 1, MkIface(VFDFreerDec, (Stored *)(void *)s));
+    s->arc.arc.counter = 0;
+    return (Value){ .ref = {
+        .hdr = VTDTorHdr(VFD),
+        .ptr = (void *)s,
+    }};
+}
+
+Error vFDFormat(Value in, struct Format f, Writer w) {
+    struct SFD *s = (void *)in.ref.ptr;
+    return FPrintf(w, "(panic fd %d)", s->fd);
+}
+
+Error vFDPretty(Value in, RichBlock b) {
+    struct SFD *s = (void *)in.ref.ptr;
+    return RichPrint(b, "(panic fd ", s->fd, ")");
+}
+
+u128 vFDHash(Value in, u128 chain) {
+    struct SFD *s = (void *)in.ref.ptr;
+    u128 val = { (intptr_t)s, s->fd };
+    return Hash128(val, chain);
+}
+
+i8 vFDCompare(Value a, Value b) {
+    struct SFD *sa = (void *)a.ref.ptr;
+    struct SFD *sb = (void *)b.ref.ptr;
+    if (sa == sb) {
+        return 0;
+    }
+    return CMP(sa->fd, sb->fd);
+}
+
+Error vFDClose(Value CONSUME in) {
+    defer { VRelease(in); }
+
+    struct SFD *s = (void *)in.ref.ptr;
+    if (Atomic(test_and_set, Relaxed, &s->closed)) {
+        // already closed
+        return NoError;
+    }
+    if (close(s->fd)) {
+        return LastErrNo();
+    }
+    return NoError;
+}
+
+void sFDFree(void *self) {
+    FREE(vFDClose((Value){ .ref.ptr = self }));
+    ZFree(self);
+}
+IMPLEMENT_CUSTOM(Freer, VFDFreer, Stored)
+    .Free = sFDFree,
+END_IMPLEMENT
+
+static void sFDFreeDec(void *stored) {
+    SReleaseWithFreer(stored, &VFDFreer);
+}
+IMPLEMENT_CUSTOM(Freer, VFDFreerDec, Stored)
+    .Free = sFDFreeDec,
+END_IMPLEMENT
+
+
+T3(SinkImp, ARCPtr, Error) vFDAsSink(Value CONSUME in) {
+    struct SFD *s = (void *)in.ref.ptr;
+    if (s->writer.tab == NULL) {
+        VRelease(in);
+        return (T3(SinkImp, ARCPtr, Error)){
+            ._3 = Errorf("fd", "not a writer"),
+        };
+    }
+    u32 count = Atomic(fetch_add, Acquire, &s->arc.arc.counter, 1);
+    if (count != 0) {
+        VRelease(in);
+    }
+    return (T3(SinkImp, ARCPtr, Error)){
+        ._1 = MkIface(DirectWriterSinkImp, &s->writer),
+        ._2 = &s->arc.arc
+    };
+}
+
+T3(Source, ARCPtr, Error) vFDAsSource(Value CONSUME in) {
+    struct SFD *s = (void *)in.ref.ptr;
+    if (s->reader.tab == NULL) {
+        VRelease(in);
+        return (T3(Source, ARCPtr, Error)){
+            ._3 = Errorf("fd", "not a writer"),
+        };
+    }
+    u32 count = Atomic(fetch_add, Acquire, &s->arc.arc.counter, 1);
+    if (count != 0) {
+        VRelease(in);
+    }
+    return (T3(Source, ARCPtr, Error)){
+        ._1 = MkIface(ReaderSource, &s->reader),
+        ._2 = &s->arc.arc
+    };
+}

@@ -294,8 +294,12 @@ struct ALIGN32 SHashMap {
 };
 
 static void freeSHashMap(void *self);
+static void freeDecSHashMap(void *self);
 IMPLEMENT_CUSTOM(Freer, VHashMapFreer, Stored)
     .Free = freeSHashMap,
+END_IMPLEMENT
+IMPLEMENT_CUSTOM(Freer, VHashMapFreerDec, Stored)
+    .Free = freeDecSHashMap,
 END_IMPLEMENT
 
 Value MkHashMap(Zone *z, i32 cap) {
@@ -364,6 +368,9 @@ static void freeSHashMap(void *stored) {
     HashMapMemValue2 hash = { &s->table, s->table.sizeExp };
     HashMapMemValue2Reset(hash);
     ZFree(stored);
+}
+static void freeDecSHashMap(void *stored) {
+    SReleaseWithFreer(stored, &VHashMapFreer);
 }
 
 /*
@@ -470,8 +477,12 @@ static always_inline void orderedMapItemFree(MemValue *k, orderedValue *v) {
 }
 
 static void freeSOrderedMap(void *self);
+static void freeDecSOrderedMap(void *self);
 IMPLEMENT_CUSTOM(Freer, VOrderedMapFreer, Stored)
     .Free = freeSOrderedMap,
+END_IMPLEMENT
+IMPLEMENT_CUSTOM(Freer, VOrderedMapFreerDec, Stored)
+    .Free = freeDecSOrderedMap,
 END_IMPLEMENT
 
 Value MkMap(Zone *z, isize cap) {
@@ -581,6 +592,9 @@ static void freeSOrderedMap(void *stored) {
     ZFree(stored);
 }
 
+static void freeDecSOrderedMap(void *stored) {
+    SReleaseWithFreer(stored, &VOrderedMapFreer);
+}
 
 /*
  * OrderedMapIterator (omit)

@@ -162,7 +162,7 @@ Freer MkStoredFreer(Value v) {
 
     case STDTor:
     case STCircle:
-        const FreerTab *ft = VTypeTab(v)->Freer;
+        const FreerTab *ft = VTypeTab(v)->FreerDec;
         assert(ft);
         return (Freer){ ft, s };
     }

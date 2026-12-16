@@ -8,10 +8,11 @@
 /*
  * new
  */
-extern OptMapper NewHashMapOpts;
+extern OptMapper NewOSPipeOpts, NewHashMapOpts;
 
 static const CmdName newEntries[] = {
     { S("hashmap"), MkIface(OptMapperCmd, &NewHashMapOpts) },
+    { S("os-pipe"), MkIface(OptMapperCmd, &NewOSPipeOpts) },
 };
 static CmdRouter newRouter = MK_CMD_ROUTER("new", "create new values", newEntries, {});
 
@@ -27,7 +28,7 @@ extern CmdRouter FromRouter, ToRouter;
 extern CmdRouter JobsRouter, OSRouter, StrRouter, RuntimeRouter;
 
 extern OptMapper BreakOpts;
-extern OptMapper ConcatOpts, ContinueOpts;
+extern OptMapper CloseOpts, ConcatOpts, ContinueOpts;
 extern OptMapper GlobOpts;
 extern OptMapper HashOpts;
 extern OptMapper LenOpts, LogOpts, ListOpts;
@@ -39,6 +40,7 @@ extern OptMapper SinceOpts, SortOpts, SystemOpts;
 
 static const CmdName builtinEntries[] = {
     { S("break"),   MkIface(OptMapperCmd, &BreakOpts), .skip = true },
+    { S("close"),   MkIface(OptMapperCmd, &CloseOpts), },
     { S("concat"),  MkIface(OptMapperCmd, &ConcatOpts) },
     { S("continue"),MkIface(OptMapperCmd, &ContinueOpts), .skip = true },
     { S("false"),   MkIface(FalseCmd,     EMPTY), .skip = true },

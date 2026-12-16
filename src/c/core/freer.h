@@ -30,6 +30,8 @@ typedef struct { ARC arc; Freer f0;         } ARC1;
 typedef struct { ARC arc; Freer f0, f1;     } ARC2;
 typedef struct { ARC arc; Freer f0, f1, f2; } ARC3;
 
+typedef ARC *ARCPtr;
+
 ARC *NewARC(Freer f);
 #define MkARC(malloced, numFreers, ...) \
     ((ARC ## numFreers){{1, malloced, numFreers}, ##__VA_ARGS__})

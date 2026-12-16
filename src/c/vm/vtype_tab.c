@@ -12,6 +12,7 @@
 #include "vm/type_accessors_proto.h"
 #include "vm/type_datetime_proto.h"
 #include "vm/type_error_proto.h"
+#include "vm/type_fd_proto.h"
 #include "vm/type_ip_proto.h"
 #include "vm/type_list_proto.h"
 #include "vm/type_maps_proto.h"
@@ -151,8 +152,12 @@ bool VTabHasMkKVIterator(const ValueTypeTab *tab) {
     return tab && tab->MkKVIterator != mkKVItTrap;
 }
 
-IMPLEMENT_PROTO(Freer, VHashMapFreer,    Stored);
-IMPLEMENT_PROTO(Freer, VOrderedMapFreer, Stored);
+IMPLEMENT_PROTO(Freer, VHashMapFreer,       Stored);
+IMPLEMENT_PROTO(Freer, VHashMapFreerDec,    Stored);
+IMPLEMENT_PROTO(Freer, VOrderedMapFreer,    Stored);
+IMPLEMENT_PROTO(Freer, VOrderedMapFreerDec, Stored);
+IMPLEMENT_PROTO(Freer, VFDFreer,            Stored);
+IMPLEMENT_PROTO(Freer, VFDFreerDec,         Stored);
 
 static const ValueTypeTab valueTypes[] = {
 
@@ -360,6 +365,7 @@ static const ValueTypeTab valueTypes[] = {
         .Index = vOrderedMapIndex,
         .IndexUpdate = vOrderedMapIndexUpdate,
         .Freer = &VOrderedMapFreer,
+        .FreerDec = &VOrderedMapFreerDec,
     ),
 
     [VHashMap] = ValueTypeTabWithDefaults(
@@ -376,6 +382,7 @@ static const ValueTypeTab valueTypes[] = {
         .Index = VHashMapIndex,
         .IndexUpdate = VHashMapIndexUpdate,
         .Freer = &VHashMapFreer,
+        .FreerDec = &VHashMapFreerDec,
     ),
 
     [VRecordType] = ValueTypeTabWithDefaults(
@@ -453,6 +460,20 @@ static const ValueTypeTab valueTypes[] = {
         .Pretty = vStaticErrorPretty,
         .Hash = vGenericFormatHash,
         .ToJSON = vGenericStrToJSON,
+    ),
+
+    [VFD] = ValueTypeTabWithDefaults(
+        .name = S("FileDescriptor"),
+        .Format = vFDFormat,
+        .Pretty = vFDPretty,
+        .ToJSON = vGenericStrToJSON,
+        .Hash = vFDHash,
+        .Compare = vFDCompare,
+        .Close = vFDClose,
+        .AsSink = vFDAsSink,
+        .AsSource = vFDAsSource,
+        .Freer = &VFDFreer,
+        .FreerDec = &VFDFreerDec,
     ),
 
     [VDir] = ValueTypeTabWithDefaults(

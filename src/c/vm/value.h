@@ -5,8 +5,9 @@
 
 #include "core/arena.h"
 #include "core/fmt.h"
-#include "core/strbuf.h"
+#include "core/freer.h"
 #include "core/simd.h"
+#include "core/strbuf.h"
 
 #include "richtext/rich.h"
 #include "unilex/source_error.h"
@@ -127,6 +128,7 @@ typedef enum ValueType {
     VError,
     VStaticError,
 
+    VFD,
     VDir,
     VWrapCmd,
     VClosure,
@@ -436,10 +438,16 @@ END_INTERFACE
 IMPLEMENT_PROTO(KVIterator, EmptyKVIterator, Empty);
 
 typedef struct Zone Zone;
+INTERFACE_PROTO(SinkImp);
+INTERFACE_PROTO(Source);
+
+DEFINE_TUPLE3(SinkImp, ARCPtr, Error);
+DEFINE_TUPLE3(Source,  ARCPtr, Error);
 
 typedef struct ValueTypeTab {
     Str name;
     const FreerTab *Freer; // only for DTor and Circle StoredTag; Freer receives Stored *
+    const FreerTab *FreerDec; // decrement refCounter, only then call *Freer
 
     Error (*Format) (Value in, struct Format f, Writer w);
     Error (*Pretty) (Value in, RichBlock b);
@@ -463,6 +471,10 @@ typedef struct ValueTypeTab {
 
     Value (*IndexSet)(Zone *z, Value CONSUME in, Value index, Value CONSUME newValue);
     Value (*SliceSet)(Zone *z, Value CONSUME in, Value begin, Value end, Value CONSUME list);
+
+    Error (*Close)(Value CONSUME in);
+    T3(SinkImp, ARCPtr, Error) (*AsSink)(Value CONSUME in);
+    T3(Source, ARCPtr, Error)  (*AsSource)(Value CONSUME in);
 } ValueTypeTab;
 
 // ExValues represents a sequence of values, where some values
@@ -670,6 +682,13 @@ static always_inline void VRelease_(Value CONSUME v, const CodeLocation *cl) {
     if (refs == 0) {
         void vRelease(Value CONSUME, Stored *, const CodeLocation *);
         vRelease(v, s, cl);
+    }
+}
+
+static always_inline void SReleaseWithFreer(Stored *s, const FreerTab *next) {
+    u32 refs = Atomic(sub_fetch, Release, &s->refCounter, 1);
+    if (refs == 0) {
+        next->Free(s);
     }
 }
 
