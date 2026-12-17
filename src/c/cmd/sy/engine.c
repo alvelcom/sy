@@ -480,6 +480,33 @@ Error RuntimeEval(Runtime *r, Str in, SourceErrors *errs) {
     );
 }
 
+Error RuntimePreload(Runtime *r, Str file, SourceErrors *errs) {
+    ThreadControlReset(ThisThread);
+    InstallCancelHandlers(ThisThread);
+    defer { RemoveCancelHandlers(); }
+
+    T2(SourceFilePtr, Error) ret = Load(&r->loader, file, file, errs);
+    SourceFile *sf = ret._1;
+    Error err = ret._2;
+    if (err.tab || errs->len > 0) {
+        return err;
+    }
+
+    for (i32 i = 0; i < sf->scope->export.cmds.len; i++) {
+        CmdName entry = IDX(sf->scope->export.cmds, i);
+        CmdName *dup = CmdRouterFind(&r->scope.router, entry.name);
+        if (dup) {
+            err = ErrJoin(err, Errorf(
+                "preload", "function %q from %q is already defined. Skipping",
+                entry.name, file
+            ));
+            continue;
+        }
+        CmdRouterAdd(&r->arena, &r->scope.router, entry.name, entry.cmd);
+    }
+    return err;
+}
+
 Error RuntimeRunCmd(Runtime *r, Cmd cmd, Strs args) {
     ThreadControlReset(ThisThread);
     InstallCancelHandlers(ThisThread);

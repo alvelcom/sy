@@ -67,6 +67,7 @@ TYPE_INFO_PROTO(Runtime);
 void InitRuntime(Runtime *r, Str2s environ);
 void FreeRuntime(Runtime *r);
 
+Error RuntimePreload(Runtime *r, Str filename, SourceErrors *errs);
 Error RuntimeEval(Runtime *r, Str in, SourceErrors *errs);
 Error RuntimeRunCmd(Runtime *r, Cmd cmd, Strs args);
 

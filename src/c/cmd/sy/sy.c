@@ -2,12 +2,15 @@
 // Copyright (C) 2024-2026 Pavel Khusainov
 
 #include <unistd.h>
+#include <errno.h>
 
 #include "core/ansiterm.h"
 #include "core/bytes.h"
 #include "core/fmt.h"
+#include "core/fs.h"
 #include "core/vsn.h"
 
+#include "builtin/formatters.h"
 #include "richtext/doc.h"
 #include "vm/command.h"
 
@@ -124,12 +127,51 @@ static Error mkPrompt(Str cwd, Writer w) {
     );
 }
 
-static Error repl(void *self, VM *vm) {
-    VMArgsRestore(vm);
+static void preload(Runtime *runtime, Str file, SourceErrors *errs) {
+    errs->len = 0;
+    Error err = RuntimePreload(runtime, file, errs);
+    if (errs->len > 0) {
+        printErrors(&runtime->loader, *errs);
+        errs->len = 0;
+        err = ErrSkip(err, ErrSemantics);
+        err = ErrSkip(err, ErrSyntax);
+    }
+
+    if (err.tab) {
+        DECL_BUF_WRITER(bufErr, StdErr, 512);
+        LoaderFormatError(&runtime->loader, err, bufErr);
+        FREE(err);
+    }
+}
+
+static Error shell(void *self, VM *vm) {
+    defer { VMLeave(vm); }
 
     Runtime *runtime = self;
     SourceErrors errs = {};
     defer { free(errs.a); };
+
+    // preload ~/.config/sy/shell.sy
+    char *home = getenv("HOME");
+    if (home != NULL || *home != '\0') {
+        Arena tmp = {};
+        defer { FreeArena(&tmp); }
+        ZStr path = PathJoin(&tmp, StrCCopy(&tmp, home), S(".config/sy/shell.sy"));
+        if (access(path.a, R_OK) == 0) {
+            preload(runtime, path, &errs);
+        } else if (errno != ENOENT) {
+            EPrintf("sy: can't load %q: %w", path, LastErrNo());
+        }
+    }
+
+    // preload files from the --preload option
+    Value files = MTake(&vm->stack.a[0]);
+    defer { VRelease(files); }
+    for (isize i = 0, len = VLen(files); i < len; i++) {
+        Value file = VIndexTake(files, i);
+        defer { VRelease(file); }
+        preload(runtime, VStrRef(&file), &errs);
+    }
 
     Arena pathCacheArena = {};
     defer { FreeArena(&pathCacheArena); }
@@ -206,16 +248,31 @@ static Error repl(void *self, VM *vm) {
     return NoError;
 }
 
-static Str replSummary(void *self) { 
-    return S("run an interactive shell");
-}
-
-IMPLEMENT_PROTO(Cmd, SyReplCmd, Runtime);
-IMPLEMENT_CUSTOM(Cmd, SyReplCmd, Runtime)
+IMPLEMENT_PROTO(Cmd, syShellCmd, Runtime);
+IMPLEMENT_CUSTOM(Cmd, syShellCmd, Runtime)
     .selfTI = &RuntimeTI,
-    .Run = repl,
-    .Summary = replSummary,
+    .Run = shell,
 END_IMPLEMENT
+
+#define PRELOAD_SUMMARY \
+    "load functions from this file\n\n" \
+    "sy will import this files and adds all exported functions to the scope of the shell. This is useful to create aliases or define functions for the session.\n\n" \
+    "Hermetic properties of imports are still preserved: variables stay local and don't leak to the shell, imported function don't become global, i.e. other imports won't see them."
+
+static const OptMapper SyShellOptsTemplate = {
+    .name = S("sy shell"),
+    .frame = { 1, 0 },
+    .summary = S("run an interactive REPL"),
+    .longOpts = CONST_SLICE(OptKVs, {
+        .name = S("preload"),
+        .dst.fmt = S("str"),
+        .dst.fmtCmd = STR_FMT,
+        .dst.varLoc = MkLocalVarLoc(0),
+        .dst.summary = S(PRELOAD_SUMMARY),
+        .append = true,
+    }),
+    .chain.cmd = { },
+};
 
 /*
  * run
@@ -362,7 +419,9 @@ END_IMPLEMENT
  */
 static Error fallback(void *self, VM *vm) {
     if (vm->argstack.len == 0) {
-        return repl(self, vm);
+        VMEnterFrame(vm, SyShellOptsTemplate.frame);
+        VMArgsRestore(vm);
+        return shell(self, vm);
     }
 
     Str top = VStrRef(&LAST(vm->argstack).v);
@@ -377,9 +436,13 @@ static Error fallback(void *self, VM *vm) {
 Cmd NewSy(Arena *a, Runtime *r) {
     ARENA_NEW(a, CmdRouter, router) {};
 
+    ARENA_NEW(a, OptMapper, shellOpts) SyShellOptsTemplate;
+    shellOpts->chain.cmd = MkIface(syShellCmd, r);
+
     CmdName commands[] = {
         { S("run"),       MkIface(SyRunCmd,  r) },
-        { S("repl"),      MkIface(SyReplCmd, r) },
+        { S("shell"),     MkIface(OptMapperCmd, shellOpts) },
+        { S("repl"),      MkIface(OptMapperCmd, shellOpts), .skip = true },
         { S("eval"),      MkIface(SyEvalCmd, r) },
         { S("-c"),        MkIface(SyEvalCmd, r), .skip = true },
         { S("--command"), MkIface(SyEvalCmd, r), .skip = true },
