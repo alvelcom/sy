@@ -80,7 +80,7 @@ static void *jobThread(void *self) {
 
     vm->out.imp = MkIface(CaptureSinkImp, &capture);
     job->err = VCall(vm, job->func);
-    ExValues results = CaptureFinalize(&capture);
+    ExValues results = CaptureClose(&capture);
     defer { free(results.a); }
     if (job->err.tab) {
         MCleanAll(E2Ms(results));

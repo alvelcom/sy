@@ -16,6 +16,14 @@ TYPE_INFO_FIELDS(HelpMod)
     TIFIELD(HelpMod, cmd, &InterfaceTI),
 END_TYPE_INFO_FIELDS
 
+TYPE_INFO_FIELDS(HoldMod)
+    TIFIELD(HoldMod, cmd, &InterfaceTI),
+END_TYPE_INFO_FIELDS
+
+TYPE_INFO_FIELDS(HoldErrMod)
+    TIFIELD(HoldErrMod, cmd, &InterfaceTI),
+END_TYPE_INFO_FIELDS
+
 TYPE_INFO_FIELDS(IgnoreMod)
     TIFIELD(IgnoreMod, cmd, &InterfaceTI),
 END_TYPE_INFO_FIELDS
@@ -38,6 +46,10 @@ END_TYPE_INFO_FIELDS
 
 TYPE_INFO_FIELDS(TimeMod)
     TIFIELD(TimeMod, cmd, &InterfaceTI),
+END_TYPE_INFO_FIELDS
+
+TYPE_INFO_FIELDS(ToErrMod)
+    TIFIELD(ToErrMod, cmd, &InterfaceTI),
 END_TYPE_INFO_FIELDS
 
 TYPE_INFO_FIELDS(TryMod)

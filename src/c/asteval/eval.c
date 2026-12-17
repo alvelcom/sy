@@ -181,7 +181,7 @@ static Error assignCmd(VM *vm, NodeAssign *assign) {
 
     Error err = EvalCmd(vm, assign->rightCmd);
     FREE(SinkFlushln(&vm->out));
-    ExValues right = CaptureFinalize(&out->c);
+    ExValues right = CaptureClose(&out->c);
     if (err.tab) {
         MCleanAll(E2Ms(right));
         return err;
@@ -1672,7 +1672,7 @@ static Value listCmd(VM *vm, NodeCmd cmd) {
 
     Error err = EvalCmd(vm, cmd);
     FREE(SinkFlushln(&vm->out));
-    ExValues list = CaptureFinalize(&out->c);
+    ExValues list = CaptureClose(&out->c);
     defer { MCleanAll(E2Ms(list)); }
     if (err.tab) {
         return enrichValue(vm, cmd.base->range, PackIface(err));
@@ -2277,6 +2277,96 @@ static Error helpModCmd(void *self, VM *vm) {
     return SinkPutDoc(&vm->out, (Doc){ mod->cmd.tab->Doc, mod->cmd.self });
 }
 
+static Error holdModCmd(void *self, VM *vm) {
+    HoldErrMod *mod = self;
+
+    struct {
+        ARC1 arc;
+        Capture c;
+    } *buf = NEW(*buf);
+    buf->c = (Capture){};
+    buf->arc = MkARC(true, 1, MkIface(CaptureFreer, &buf->c));
+    defer { ARCFree(&buf->arc.arc); ARCFree(&buf->arc.arc);}
+
+    Error err = {};
+    ExValues output = {};
+    defer { MCleanAll(E2Ms(output)); }
+    {
+        Sink savedOut = {}, savedErr = {};
+        SinkSaveState(&vm->out, &savedOut);
+        SinkSaveState(&vm->err, &savedErr);
+        defer {
+            SinkRestoreState(&vm->out, &savedOut);
+            SinkRestoreState(&vm->err, &savedErr);
+        }
+        vm->out.imp = MkIface(CaptureSinkImp, &buf->c);
+        vm->err.imp = MkIface(CaptureSinkImp, &buf->c);
+        vm->out.arc = &buf->arc.arc;
+        vm->err.arc = ARCClone(&buf->arc.arc);
+
+        err = ICALL(mod->cmd, Run, vm);
+        FREE(SinkFlushln(&vm->out));
+        FREE(SinkFlushln(&vm->err));
+        output = CaptureClose(&buf->c);
+    }
+    if (!err.tab) {
+        return NoError;
+    }
+
+    for (i32 i = 0; i < output.len; i++) {
+        if (VType(output.a[i].v) == VExpand) {
+            i++;
+            TRY(SinkPutBatch(&vm->err, IDX(output, i).v));
+        } else {
+            TRY(SinkPut(&vm->err, IDX(output, i).v));
+        }
+        IDX(output, i) = (MemValue){};
+    }
+    return err;
+}
+
+static Error holdErrModCmd(void *self, VM *vm) {
+    HoldErrMod *mod = self;
+
+    struct {
+        ARC1 arc;
+        Capture c;
+    } *buf = NEW(*buf);
+    buf->c = (Capture){};
+    buf->arc = MkARC(true, 1, MkIface(CaptureFreer, &buf->c));
+    defer { ARCFree(&buf->arc.arc); }
+
+    Error err = {};
+    ExValues output = {};
+    defer { MCleanAll(E2Ms(output)); }
+    {
+        Sink saved = {};
+        SinkSaveState(&vm->err, &saved);
+        defer { SinkRestoreState(&vm->err, &saved); }
+        vm->err.imp = MkIface(CaptureSinkImp, &buf->c);
+        vm->err.arc = &buf->arc.arc;
+
+        err = ICALL(mod->cmd, Run, vm);
+        FREE(SinkFlushln(&vm->err));
+        output = CaptureClose(&buf->c);
+    }
+    if (!err.tab) {
+        return NoError;
+    }
+
+    for (i32 i = 0; i < output.len; i++) {
+        if (VType(output.a[i].v) == VExpand) {
+            i++;
+            TRY(SinkPutBatch(&vm->err, IDX(output, i).v));
+        } else {
+            TRY(SinkPut(&vm->err, IDX(output, i).v));
+        }
+        IDX(output, i) = (MemValue){};
+    }
+    return err;
+}
+
+
 static Error ignoreModCmd(void *self, VM *vm) {
     IgnoreMod *mod = self;
 
@@ -2386,6 +2476,24 @@ static Error timeModCmd(void *self, VM *vm) {
     return ErrJoin(err, SinkPut(&vm->out, out.v));
 }
 
+
+static Error toErrModCmd(void *self, VM *vm) {
+    MuteMod *mod = self;
+
+    Sink savedOut = {};
+    SinkSaveState(&vm->out, &savedOut);
+    defer { SinkRestoreState(&vm->out, &savedOut); }
+
+    vm->out.imp = vm->err.imp;
+    vm->out.arc = ARCClone(vm->err.arc);
+    defer { ARCFree(vm->err.arc); }
+
+    Error err = ICALL(mod->cmd, Run, vm);
+    FREE(SinkFlushln(&vm->err));
+
+    return err;
+}
+
 static Error tryModCmd(void *self, VM *vm) {
     TryMod *mod = self;
     Error err = ICALL(mod->cmd, Run, vm);
@@ -2448,6 +2556,12 @@ static Error failsModCmd(void *self, VM *vm) {
 IMPLEMENT(Cmd, HelpMod)
     .Run = helpModCmd,
 END_IMPLEMENT
+IMPLEMENT(Cmd, HoldMod)
+    .Run = holdModCmd,
+END_IMPLEMENT
+IMPLEMENT(Cmd, HoldErrMod)
+    .Run = holdErrModCmd,
+END_IMPLEMENT
 IMPLEMENT(Cmd, IgnoreMod)
     .Run = ignoreModCmd,
 END_IMPLEMENT
@@ -2465,6 +2579,9 @@ IMPLEMENT(Cmd, NoOutMod)
 END_IMPLEMENT
 IMPLEMENT(Cmd, TimeMod)
     .Run = timeModCmd,
+END_IMPLEMENT
+IMPLEMENT(Cmd, ToErrMod)
+    .Run = toErrModCmd,
 END_IMPLEMENT
 IMPLEMENT(Cmd, TryMod)
     .Run = tryModCmd,

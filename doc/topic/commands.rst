@@ -19,17 +19,17 @@ Commands
 
   .. list-table::
      :widths: 40 60
-     
+
      * - this is a command
        - ``curl -s https://syshell.org/``
 
      * - use ``""`` to pass arguments with spaces or other special characters
        - ``mkdir "New Folder"``
-  
+
      * - commands can span multiple lines, if indented. No need for
          backslashes. Comment with ``#``
        - .. code::
-         
+
             find /usr/lib64
                 -type f      # ignore links
                 -maxdepth 1  # skip subdirectories
@@ -57,23 +57,23 @@ operator, or calls done inside parens:
   .. list-table::
      :header-rows: 1
      :widths: 24 38 38
-     
+
      * - standalone call
        - call in assign
        - inline call
-  
+
      * - ``put 1``
        - ``$one := put 1``
        - ``print (put 1)``
-  
+
      * - ``/bin/echo 1``
        - ``$one := /bin/echo 1``
        - ``print (/bin/echo 1)``
-  
+
      * - ``~/bin/go version``
        - ``$vsn := ~/bin/go version``
        - ``print (~/bin/go version)``
-  
+
      * - ``./script.sy``
        - ``$res := ./script.sy``
        - ``print (./script.sy)``
@@ -81,7 +81,7 @@ operator, or calls done inside parens:
   .. list-table::
      :header-rows: 1
      :widths: 24 38 38
-     
+
      * - standalone expr
        - expr in assign
        - inline expr
@@ -122,7 +122,7 @@ use ``run`` syntax with quoted command name:
 
   .. list-table::
      :widths: 40 60
-     
+
      * - extract a 7z archive
        - .. code::
 
@@ -199,6 +199,28 @@ This output can be captured in a standard assignment:
     >> put $time.real
     21.32:µs
 
+``hold!`` and ``holderr!`` Modifiers
+------------------------------------
+
+:builtin:`hold!` buffers both output and error streams together until the
+command is complete. The buffered data is discarded, if the command succeeds,
+or printed to the error stream, if the command fails. This is useful to
+declutter command output, but still preserve the ability to debug. For example,
+if ``make build`` succeeds, there will be no output, but if it fails, all the
+output would be shown:
+
+.. code::
+
+    hold! make build
+
+:builtin:`holderr!` is like :builtin:`hold!` but only buffers the error stream.
+
+.. code::
+
+    $response := holderr! curl --verbose $url | from json
+
+Here, ``curl``'s stderr is buffered and only shown if ``curl`` fails.
+
 ``ignore!`` Modifier
 --------------------
 
@@ -235,6 +257,11 @@ exits with a non-zero exit code, it will cause a panic.
 ``noout!`` discards the output stream, while ``noerr!`` discards the error
 stream.
 
+``toerr!`` Modifier
+-------------------
+
+:builtin:``toerr!`` redirects the command's output stream to the error stream.
+
 ``try!`` Modifier
 -----------------
 
@@ -242,13 +269,13 @@ stream.
 and appends to the output stream after the command output:
 
 .. code::
-  
+
     $lines..., $err := try! cat counter.txt
     if $err != null {
         print 0 > counter.txt
         $lines = ["0"]
     }
-   
+
 It's guaranteed that, if no error occurred or if an external program exited
 with 0 exit code, the captured error will be :word:`null`.
 

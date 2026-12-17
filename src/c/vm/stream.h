@@ -118,10 +118,11 @@ Value BoxFinalize(Box *b);
 typedef struct {
     NSyncMu lock;
     ExValues ex;
+    bool closed;
 } Capture;
 IMPLEMENT_PROTO(SinkImp, CaptureSinkImp,  Capture);
 IMPLEMENT_PROTO(Freer,   CaptureFreer, Capture);
-ExValues CaptureFinalize(Capture *c);
+ExValues CaptureClose(Capture *c);
 
 /*
  * Empty

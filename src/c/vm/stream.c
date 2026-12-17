@@ -677,6 +677,11 @@ static Error capturePut(void *self, CONSUME Value v) {
 
     VSEEN(v, CODE_LOCATION);
 
+    if (c->closed) {
+        VRelease(v);
+        return ErrEOF;
+    }
+
     APPEND(c->ex, (MemValue){ v });
     return NoError;
 }
@@ -688,8 +693,13 @@ static Error capturePutBatch(void *self, CONSUME Value batch) {
 
     VSEEN(batch, CODE_LOCATION);
 
+    if (c->closed) {
+        VRelease(batch);
+        return ErrEOF;
+    }
+
     APPEND(c->ex, (MemValue){{ .type = VExpand }});
-    APPEND(c->ex, (MemValue){ batch });
+    APPEND(c->ex, (MemValue){ VUnBorrow(batch) });
     return NoError;
 }
 
@@ -698,7 +708,12 @@ void captureFree(void *self) {
     free(c->ex.a);
 }
 
-ExValues CaptureFinalize(Capture *c) {
+ExValues CaptureClose(Capture *c) {
+    NSyncMuLock(&c->lock);
+    defer { NSyncMuUnlock(&c->lock); }
+
+    assert(c->closed == false);
+    c->closed = true;
     return c->ex;
 }
 
