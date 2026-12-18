@@ -6,6 +6,7 @@
 #include "core/defer.h"
 #include "core/io.h"
 #include "core/strbuf.h"
+#include "core/sync.h"
 
 struct BufferedReader {
     Bytes buf;
@@ -14,6 +15,14 @@ struct BufferedReader {
 };
 extern const TypeInfo BufferedReaderTI;
 IMPLEMENT_PROTO(Reader, BufferedReader, struct BufferedReader);
+
+struct LockedLineReader {
+    Bytes buf;
+    DirectReader r;
+    NSyncMu mutex;
+};
+extern const TypeInfo LockedLineReaderTI;
+IMPLEMENT_PROTO(DirectReader, LockedLineReader, struct LockedLineReader);
 
 struct BufferedWriter {
     Bytes buf;

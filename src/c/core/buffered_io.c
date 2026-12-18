@@ -50,12 +50,69 @@ IMPLEMENT_CUSTOM(Reader, BufferedReader, struct BufferedReader)
 END_IMPLEMENT
 
 /*
+ * LockedLineReader
+ */
+
+TYPE_INFO_FIELDS_(LockedLineReader, struct LockedLineReader)
+    TIFIELD(struct LockedLineReader, buf, &BytesTI),
+    TIFIELD(struct LockedLineReader, r, &DirectReaderTI),
+END_TYPE_INFO_FIELDS
+
+static Error lockedRead(void *self, Bytes *buf, monotonic deadline) {
+    struct LockedLineReader *r = self;
+    NSyncMuLock(&r->mutex);
+    defer { NSyncMuUnlock(&r->mutex); }
+
+    if (buf == NULL) {
+        if (r->buf.len > 0) {
+            return NoError;
+        }
+        Bytes single = { r->buf.a, 0, 1 };
+        Error err = ICALL(r->r, Read, &single, deadline);
+        r->buf.len = single.len;
+        return err;
+    }
+
+    if (r->buf.len > 0) {
+        isize len = MIN(buf->cap - buf->len, r->buf.len);
+        FixedBytesWrite(buf, SUBSLICE(r->buf, 0, len));
+        if (len < r->buf.len) {
+            memmove(r->buf.a, r->buf.a + len, r->buf.len - len);
+            r->buf.len -= len;
+            return NoError;
+        }
+        r->buf.len = 0;
+        if (buf->cap - buf->len == 0) {
+            return NoError;
+        }
+    }
+
+    isize lastLen = buf->len;
+    TRY(ICALL(r->r, Read, buf, deadline));
+
+    // copy partial line to the buffer
+    isize newline = 1 + StrLastIndexByte(SHIFT(BytesToStr(*buf), lastLen), '\n');
+    isize copyBack = buf->len - newline - lastLen;
+    if (newline > 0 && copyBack > 0 && copyBack <= r->buf.cap) {
+        memcpy(r->buf.a, buf->a + lastLen + newline, copyBack);
+        r->buf.len = copyBack;
+        buf->len  -= copyBack;
+    }
+    return NoError;
+}
+
+IMPLEMENT_CUSTOM(DirectReader, LockedLineReader, struct LockedLineReader)
+    .selfTI = &LockedLineReaderTI,
+    .Read = lockedRead,
+END_IMPLEMENT
+
+/*
  * BufferedWriter
  */
 
 TYPE_INFO_FIELDS_(BufferedWriter, struct BufferedWriter)
-    TIFIELD(struct BufferedWriter, w,   &WriterTI),
     TIFIELD(struct BufferedWriter, buf, &BytesTI),
+    TIFIELD(struct BufferedWriter, w,   &DirectWriterTI),
 END_TYPE_INFO_FIELDS
 
 static Error bufAppend(struct BufferedWriter *bw, Bytes b) {
