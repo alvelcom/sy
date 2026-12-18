@@ -439,10 +439,10 @@ IMPLEMENT_PROTO(KVIterator, EmptyKVIterator, Empty);
 
 typedef struct Zone Zone;
 INTERFACE_PROTO(SinkImp);
-INTERFACE_PROTO(Source);
+INTERFACE_PROTO(SrcImp);
 
 DEFINE_TUPLE3(SinkImp, ARCPtr, Error);
-DEFINE_TUPLE3(Source,  ARCPtr, Error);
+DEFINE_TUPLE3(SrcImp,  ARCPtr, Error);
 
 typedef struct ValueTypeTab {
     Str name;
@@ -474,7 +474,7 @@ typedef struct ValueTypeTab {
 
     Error (*Close)(Value CONSUME in);
     T3(SinkImp, ARCPtr, Error) (*AsSink)(Value CONSUME in);
-    T3(Source, ARCPtr, Error)  (*AsSource)(Value CONSUME in);
+    T3(SrcImp,  ARCPtr, Error) (*AsSource)(Value CONSUME in);
 } ValueTypeTab;
 
 // ExValues represents a sequence of values, where some values

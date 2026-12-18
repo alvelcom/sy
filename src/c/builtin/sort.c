@@ -24,7 +24,7 @@ static Error sortRun(void *self, VM *vm) {
 
     Values list = ZValues(vm->zone, 3);
     for (;;) {
-        Value v = NextLine(vm->zone, vm->in);
+        Value v = SourceNext(vm->zone, &vm->in);
         Error err = AS(v, Error);
         if (err.tab && ErrEq(err, ErrEOF)) {
             break;

@@ -24,7 +24,7 @@ static Error fromTxTarRun(void *, VM *vm) {
     defer { free(name.a); free(buf.a); }
 
     for (;;) {
-        Value v = NextLine(vm->zone, vm->in);
+        Value v = SourceNext(vm->zone, &vm->in);
         Error err = AS(v, Error);
         if (err.tab && ErrEq(err, ErrEOF)) {
             TRY(SinkPut(&vm->out, MkStr(vm->zone, BytesToStr(buf))));
@@ -58,7 +58,7 @@ static Error fromTxTarRun(void *, VM *vm) {
 
     MemValue map = { MkEmptyMap };
     for (;;) {
-        Value v = NextLine(vm->zone, vm->in);
+        Value v = SourceNext(vm->zone, &vm->in);
         Error err = AS(v, Error);
         if (err.tab) {
             MMapSet(
@@ -115,7 +115,7 @@ static Error toTxTarRun(void *, VM *vm) {
     Writer w = MkIface(SinkWriter, &vm->out);
     defer { WriterFlush(w); }
 
-    Value v = NextLine(vm->zone, vm->in);
+    Value v = SourceNext(vm->zone, &vm->in);
     Error err = AS(v, Error);
     if (err.tab) {
         return ErrSkip(err, ErrEOF);
@@ -127,7 +127,7 @@ static Error toTxTarRun(void *, VM *vm) {
         TRY(VStrRawWrite(v, w));
         TRY(ICALL(w, Write, B("\n")));
 
-        v = NextLine(vm->zone, vm->in);
+        v = SourceNext(vm->zone, &vm->in);
         Error err = AS(v, Error);
         if (err.tab) {
             return ErrSkip(err, ErrEOF);
@@ -141,7 +141,7 @@ static Error toTxTarRun(void *, VM *vm) {
         }
         TRY(VIterate2(v, MkFunc(KeyValueIterator, writeFile, &w)));
 
-        v = NextLine(vm->zone, vm->in);
+        v = SourceNext(vm->zone, &vm->in);
         Error err = AS(v, Error);
         if (err.tab) {
             return ErrSkip(err, ErrEOF);

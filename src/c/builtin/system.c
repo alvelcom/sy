@@ -46,9 +46,9 @@ Job MkFDCloserJob(int fd) {
 struct pumpToFD {
     ThreadControl tc;
 
-    Str    name;
-    Source src;
-    int    dst; // FD
+    Str     name;
+    Source *src;
+    int     dst; // FD
 
     VMStat *vmStat;
     Error   err;
@@ -116,16 +116,9 @@ static void *pumpToFD(void *voidArg) {
     defer { free(space.a); }
 
     while (!IsThreadCanceled()) {
-        Value v;
-        bool batch;
-        if (arg->src.tab->NextBatch) {
-            T2(Value, bool) ret = ICALL(arg->src, NextBatch);
-            v = ret._1;
-            batch = ret._2;
-        } else {
-            v = ICALL(arg->src, Next);
-            batch = false;
-        }
+        T2(Value, bool) ret = SourceNextBatch(NULL, arg->src);
+        Value v = ret._1;
+        bool batch = ret._2;
 
         Error err = AS(v, Error);
         if (err.tab) {
@@ -247,9 +240,9 @@ static int readerExtractFD(DirectReader r) {
 }
 
 static T2(int, Error) getSourceFD(
-    Source s, Str name, Jobs *cleanBefore, Jobs *cleanAfter, VMStat *vmStat
+    Source *s, Str name, Jobs *cleanBefore, Jobs *cleanAfter, VMStat *vmStat
 ) {
-    if (s.tab == &EmptySource) {
+    if (s->imp.tab == &EmptySrcImp) {
         int fd = open("/dev/null", O_RDONLY | O_CLOEXEC);
         if (fd < 0) {
             return (T2(int, Error)){
@@ -261,8 +254,8 @@ static T2(int, Error) getSourceFD(
         return (T2(int, Error)){ fd };
     }
 
-    if (s.tab == &DirectReaderSource) {
-        int fd = readerExtractFD(*(DirectReader *)s.self);
+    if (s->imp.tab == &DirectReaderSrcImp) {
+        int fd = readerExtractFD(*(DirectReader *)s->imp.self);
         if (fd >= 0) {
             return (T2(int, Error)){ fd };
         }
@@ -638,7 +631,7 @@ static Error systemRun(void *self, VM *vm) {
     defer { close(statusPipe[0]); }
     APPEND_LOCAL(beforeWait, MkFDCloserJob(statusPipe[1]));
 
-    T2(int, Error) in = getSourceFD(vm->in,   S("stdin"),  &beforeWait, &afterWait, &vm->stat);
+    T2(int, Error) in = getSourceFD(&vm->in,  S("stdin"),  &beforeWait, &afterWait, &vm->stat);
     T2(int, Error) out = getSinkFD(&vm->out,  S("stdout"), &beforeWait, &afterWait, &vm->stat);
     T2(int, Error) err_ = getSinkFD(&vm->err, S("stderr"), &beforeWait, &afterWait, &vm->stat);
 

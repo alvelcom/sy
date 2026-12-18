@@ -56,7 +56,9 @@ void InitVM(VM *vm, Global *global) {
         .env.v = MkEmptyMap,
         .cookies.v = MkEmptyList,
 
-        .in  = MkIface(EmptySource, (Empty *)NULL),
+        .in  = (Source){
+            .imp = MkIface(EmptySrcImp, (Empty *)NULL),
+        },
         .out = (Sink){
             .pending = { aligned_alloc(PAGE_SIZE, outSinkBuf), 0, outSinkBuf },
             .imp = MkIface(EmptySinkImp, (Empty *)NULL),
@@ -87,7 +89,7 @@ void FreeVM(VM *vm) {
     MClean(&vm->env);
     MClean(&vm->cookies);
 
-    ARCFree(vm->inFreer);
+    ARCFree(vm->in.arc);
     ARCFree(vm->out.arc);
     ARCFree(vm->err.arc);
 
@@ -95,6 +97,7 @@ void FreeVM(VM *vm) {
     MCleanAll(E2Ms(vm->argstack));
 
     vm->stack.a -= 1;
+    free(vm->in.buf.a);
     free(vm->out.pending.a);
     free(vm->err.pending.a);
     free(vm->stack.a);

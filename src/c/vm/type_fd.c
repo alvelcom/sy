@@ -129,11 +129,11 @@ T3(SinkImp, ARCPtr, Error) vFDAsSink(Value CONSUME in) {
     };
 }
 
-T3(Source, ARCPtr, Error) vFDAsSource(Value CONSUME in) {
+T3(SrcImp, ARCPtr, Error) vFDAsSource(Value CONSUME in) {
     struct SFD *s = (void *)in.ref.ptr;
     if (s->reader.tab == NULL) {
         VRelease(in);
-        return (T3(Source, ARCPtr, Error)){
+        return (T3(SrcImp, ARCPtr, Error)){
             ._3 = Errorf("fd", "not a writer"),
         };
     }
@@ -141,8 +141,8 @@ T3(Source, ARCPtr, Error) vFDAsSource(Value CONSUME in) {
     if (count != 0) {
         VRelease(in);
     }
-    return (T3(Source, ARCPtr, Error)){
-        ._1 = MkIface(DirectReaderSource, &s->reader),
+    return (T3(SrcImp, ARCPtr, Error)){
+        ._1 = MkIface(DirectReaderSrcImp, &s->reader),
         ._2 = &s->arc.arc
     };
 }

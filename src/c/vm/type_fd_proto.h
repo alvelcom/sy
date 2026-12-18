@@ -6,4 +6,4 @@
 /* type_fd.c:84:NF */ extern Error vFDClose (Value in);
 /* type_fd.c:98:NF */ extern void sFDFree (void *self);
 /* type_fd.c:114:NF */ extern Tuple_SinkImp_ARCPtr_Error vFDAsSink (Value in);
-/* type_fd.c:132:NF */ extern Tuple_Source_ARCPtr_Error vFDAsSource (Value in);
+/* type_fd.c:132:NF */ extern Tuple_SrcImp_ARCPtr_Error vFDAsSource (Value in);

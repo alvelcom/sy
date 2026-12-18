@@ -13,7 +13,7 @@ static Error minStreamRun(void *self, VM *vm) {
     Value out = {};
     bool first = true;
     for (;;) {
-        Value v = NextLine(vm->zone, vm->in);
+        Value v = SourceNext(vm->zone, &vm->in);
         Error err = AS(v, Error);
         if (err.tab && ErrEq(err, ErrEOF)) {
             break;

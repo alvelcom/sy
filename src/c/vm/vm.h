@@ -59,10 +59,8 @@ typedef struct ALIGN_CACHE_LINE VM {
     Value fakePC;
 
     Source in;
-    ARC *inFreer;
-
-    Sink out;
-    Sink err;
+    Sink   out;
+    Sink   err;
 
     i32 *jobToken;
 

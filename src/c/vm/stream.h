@@ -9,7 +9,10 @@
 
 #include "vm/value.h"
 
-INTERFACE(Source)
+/*
+ * Source
+ */
+INTERFACE(SrcImp)
     /* required */
     Value (*Next)(void *self);
 
@@ -17,6 +20,28 @@ INTERFACE(Source)
     T2(Value, bool) (*NextBatch)(void *self); // optional
 END_INTERFACE
 
+typedef struct {
+    Bytes  pending;
+    Bytes  buf;
+    SrcImp imp;
+    ARC   *arc;
+} Source;
+
+TYPE_INFO_PROTO(Source);
+
+Value SourceNext(Zone *z, Source *src);
+T2(Value, bool) SourceNextBatch(Zone *z, Source *src);
+Value SourceNextAll(Zone *z, Source *src);
+
+Error NextLineAppend(Zone *z, Source *src, Bytes *buf);
+Value NextLineDirectReader(Zone *zone, DirectReader r);
+
+Source SourceSaveState(Source *src); // Reset source to an empty state
+void SourceRestoreState(Source *src, Source *CONSUME storage);
+
+/*
+ * Sink
+ */
 INTERFACE(SinkImp)
     /* required */
     Error (*Put)(void *self, CONSUME Value v);
@@ -51,17 +76,9 @@ void  SinkRestoreState(Sink *sink, Sink *CONSUME storage);
 IMPLEMENT_PROTO(Writer, SinkWriter, Sink);
 
 /*
- * Source funcs
- */
-Value NextLine(Zone *zone, Source src);
-Value NextLineDirectReader(Zone *zone, DirectReader r);
-Error NextLineAppend(Zone *z, Source src, Bytes *buf);
-Value NextLines(Zone *z, Source src);
-
-/*
  * Byte streams
  */
-IMPLEMENT_PROTO(Source,  DirectReaderSource,  DirectReader);
+IMPLEMENT_PROTO(SrcImp,  DirectReaderSrcImp,  DirectReader);
 IMPLEMENT_PROTO(SinkImp, DirectWriterSinkImp, DirectWriter);
 
 /*
@@ -96,10 +113,10 @@ typedef struct {
 
 Pipe InitPipe(u32 size, PipeItem ring[size], Freer onFullClose);
 
-IMPLEMENT_PROTO(Source, PipeSource, Pipe);
-IMPLEMENT_PROTO(SinkImp,PipeSinkImp,   Pipe);
-IMPLEMENT_PROTO(Freer,  PipeWriteCloser, Pipe);
-IMPLEMENT_PROTO(Freer,  PipeReadCloser, Pipe);
+IMPLEMENT_PROTO(SrcImp,  PipeSrcImp,      Pipe);
+IMPLEMENT_PROTO(SinkImp, PipeSinkImp,     Pipe);
+IMPLEMENT_PROTO(Freer,   PipeWriteCloser, Pipe);
+IMPLEMENT_PROTO(Freer,   PipeReadCloser,  Pipe);
 
 /*
  * Box
@@ -109,9 +126,8 @@ typedef struct {
     MemValue m;
     bool used, overflow;
 } Box;
-IMPLEMENT_PROTO(Source,  BoxSource, Box);
-IMPLEMENT_PROTO(SinkImp, BoxSinkImp,   Box);
-IMPLEMENT_PROTO(Writer , BoxWriter, Box);
+IMPLEMENT_PROTO(SinkImp, BoxSinkImp, Box);
+IMPLEMENT_PROTO(Writer , BoxWriter,  Box);
 Value BoxFinalize(Box *b);
 
 /*
@@ -129,6 +145,6 @@ ExValues CaptureClose(Capture *c);
 /*
  * Empty
  */
-IMPLEMENT_PROTO(Source,  EmptySource,  Empty);
+IMPLEMENT_PROTO(SrcImp,  EmptySrcImp,  Empty);
 IMPLEMENT_PROTO(SinkImp, EmptySinkImp, Empty);
 

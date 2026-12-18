@@ -36,13 +36,7 @@ static Error count(void *self, VM *vm) {
     isize counter = 0;
     bool dirtyReader = false;
     for (;;) {
-        T2(Value, bool) ret;
-        if (vm->in.tab->NextBatch) {
-            ret = ICALL(vm->in, NextBatch);
-        } else {
-            ret._1 = ICALL(vm->in, Next);
-            ret._2 = false;
-        }
+        T2(Value, bool) ret = SourceNextBatch(vm->zone, &vm->in);
         Error err = AS(ret._1, Error);
         if (err.tab) {
             if (ErrEq(err, ErrEOF)) {

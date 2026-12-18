@@ -9,7 +9,7 @@
 static Error toList(void *, VM *vm) {
     defer { VMArgsRestore(vm); }
 
-    Value v = NextLines(vm->zone, vm->in);
+    Value v = SourceNextAll(vm->zone, &vm->in);
     Error err = AS(v, Error);
     if (err.tab) {
         return err;
@@ -21,7 +21,7 @@ static Error fromList(void *, VM *vm) {
     defer { VMArgsRestore(vm); }
     
     for (;;) {
-        Value v = NextLine(vm->zone, vm->in);
+        Value v = SourceNext(vm->zone, &vm->in);
         Error err = AS(v, Error);
         if (err.tab && ErrEq(err, ErrEOF)) {
             break;

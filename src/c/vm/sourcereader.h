@@ -9,12 +9,12 @@ struct SourceReader {
     Bytes out;
 
     Bytes    buf;
-    Source   src;
+    Source  *src;
     MemValue current;
     isize    curOffset;
 };
 
 IMPLEMENT_PROTO(Reader, SourceReader, struct SourceReader);
 
-void InitSourceReader(struct SourceReader *sr, Bytes buf, Source src);
+void InitSourceReader(struct SourceReader *sr, Bytes buf, Source *src);
 void FinalizeSourceReader(struct SourceReader *sr);

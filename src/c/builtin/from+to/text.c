@@ -12,7 +12,7 @@ static Error toText(void *, VM *vm) {
     Bytes out = ZBytes(vm->zone, 128 - ValueSize);
 
     for (;;) {
-        Error err = NextLineAppend(vm->zone, vm->in, &out);
+        Error err = NextLineAppend(vm->zone, &vm->in, &out);
         if (err.tab && ErrEq(err, ErrEOF)) {
             break;
         } else if (err.tab) {
@@ -29,7 +29,7 @@ static Error fromText(void *, VM *vm) {
     defer { VMArgsRestore(vm); }
     
     for (;;) {
-        Value v = NextLine(vm->zone, vm->in);
+        Value v = SourceNext(vm->zone, &vm->in);
         Error err = AS(v, Error);
         if (err.tab && ErrEq(err, ErrEOF)) {
             break;

@@ -242,8 +242,8 @@ static Error fromCSV(Zone *z, Value type, Reader r, Sink *out) {
     return ErrJoin(ErrSkip(err, ErrEnough), TBFlush(&tb));
 }
 
-static Value csvRecordType(Zone *z, Source in) {
-    Value hdr = NextLine(z, in);
+static Value csvRecordType(Zone *z, Source *in) {
+    Value hdr = SourceNext(z, in);
     if (AS(hdr, Error).tab) {
         return hdr;
     }
@@ -267,14 +267,14 @@ static Value csvRecordType(Zone *z, Source in) {
 static Error fromRun(void *self, VM *vm) {
     VMArgsRestore(vm);
 
-    Value type = csvRecordType(vm->zone, vm->in);
+    Value type = csvRecordType(vm->zone, &vm->in);
     if (AS(type, Error).tab) {
         return AS(type, Error);
     }
     defer { VRelease(type); }
 
     struct SourceReader sr;
-    InitSourceReader(&sr, LOCAL(Bytes, 128), vm->in);
+    InitSourceReader(&sr, LOCAL(Bytes, 128), &vm->in);
     defer { FinalizeSourceReader(&sr); }
     Reader r = MkIface(SourceReader, &sr);
 
@@ -411,7 +411,7 @@ static Error printRow(Values columns, Value row, Writer w) {
 static Error toCSV(void *, VM *vm) {
     defer { VMArgsRestore(vm); }
 
-    Value row = NextLine(vm->zone, vm->in);
+    Value row = SourceNext(vm->zone, &vm->in);
     if (IS(row, Error)) {
         return AS(row, Error);
     }
@@ -420,7 +420,7 @@ static Error toCSV(void *, VM *vm) {
     defer { VRelease(keys); }
     Values columns = VListValues(keys);
 
-    Value rows = NextLines(vm->zone, vm->in);
+    Value rows = SourceNextAll(vm->zone, &vm->in);
     if (IS(rows, Error)) {
         return AS(rows, Error);
     }

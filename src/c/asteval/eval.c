@@ -410,8 +410,9 @@ static Error run(VM *vm, Interface extra) {
 
 static Error exec_(VM *vm, NodeExec *e) {
     if (!vm->inEnabled) {
-        PUSH(Source, vm->in) = MkIface(EmptySource, (Empty *)NULL);
-        PUSH(ARC *, vm->inFreer) = NULL;
+        Source saved = SourceSaveState(&vm->in);
+        defer { SourceRestoreState(&vm->in, &saved); }
+
         return enrich(vm, e->base.range, run(vm, e->base.interp));
     } else {
         return enrich(vm, e->base.range, run(vm, e->base.interp));
@@ -753,13 +754,21 @@ static Error for1IterateBatch(struct forIterator *it, CONSUME Value batch) {
     return NoError;
 }
 
-static Error forOverSource(VM *vm, NodeFor *f, Source source) {
+static Error forOverSource(VM *vm, NodeFor *f) {
     if (!vm->inEnabled) {
         return NoError;
     }
+    vm->inEnabled = false;
+    Source src = vm->in;
+    vm->in = (Source){
+        .imp = MkIface(EmptySrcImp, (Empty *)NULL),
+    };
+    defer {
+        free(vm->in.buf.a);
+        vm->in = src;
+        vm->inEnabled = true;
+    };
 
-    PUSH(Source, vm->in) = MkIface(EmptySource, (Empty *)NULL);
-    PUSH(ARC *, vm->inFreer) = NULL;
 
     struct forIterator it = {
         .vm = vm,
@@ -768,13 +777,7 @@ static Error forOverSource(VM *vm, NodeFor *f, Source source) {
         .emptyChain = isEmptyChain(f->chain),
     };
     for (;;) {
-        T2(Value, bool) ret;
-        if (source.tab->NextBatch) {
-            ret = ICALL(source, NextBatch);
-        } else {
-            ret._1 = ICALL(source, Next);
-            ret._2 = false;
-        }
+        T2(Value, bool) ret = SourceNextBatch(vm->zone, &src);
 
         if (ret._2) {
             // handle batch
@@ -842,7 +845,7 @@ static Error forOverExpr(VM *vm, NodeFor *f, NodeExpr expr) {
 
 static Error for_(VM *vm, NodeFor *f) {
     if (!f->iterator.type) {
-        return forOverSource(vm, f, vm->in);
+        return forOverSource(vm, f);
     }
     return forOverExpr(vm, f, f->iterator);
 }
@@ -936,9 +939,16 @@ void *pipeThread(void *voidArg) {
     arg->err = NoError;
 
     defer {
-        ThreadControlDone(ThisThread);
+        ARCFree(arg->vm.out.arc);
+        arg->vm.out.arc = NULL;
+        arg->vm.out.imp = (SinkImp){};
+
+        ARCFree(arg->vm.err.arc);
+        arg->vm.err.arc = NULL;
+        arg->vm.err.imp = (SinkImp){};
+
         arg->err = VMLeaveDefers(vm, arg->err);
-        FreeVM(vm);
+        ThreadControlDone(ThisThread);
     };
 
     arg->err = EvalCmd(vm, arg->cmd);
@@ -993,16 +1003,7 @@ static Error pipe_(VM *vm, NodeBinCmd *cmd) {
     defer { FreeThreadControl(&arg.tc); }
 
     VMNewThread(&arg.vm, vm);
-
-    arg.vm.in  = vm->in;
-    arg.vm.out.imp = MkIface(PipeSinkImp, pipe.pipe);
-    arg.vm.err.imp = vm->err.imp;
-    arg.vm.inFreer  = ARCClone(vm->inFreer);
-    arg.vm.out.arc = pipe.writeClose;
-    arg.vm.err.arc = ARCClone(vm->err.arc);
-    PUSH(Source, vm->in) = MkIface(PipeSource, pipe.pipe);
-    PUSH(ARC *, vm->inFreer) = pipe.readClose;
-    PUSH(bool, vm->inEnabled) = true;
+    defer { FreeVM(&arg.vm); }
 
     arg.vm.fakePC = MkSourceRange(cmd->base.range);
     VMEnter(&arg.vm, pr->copyStack.len);
@@ -1011,9 +1012,29 @@ static Error pipe_(VM *vm, NodeBinCmd *cmd) {
         arg.vm.stack.a[i].v = VBorrow(vm->stack.a[j].v);
     }
 
+    SWAP(arg.vm.in, vm->in);
+    bool savedInEnabled = vm->inEnabled;
+    arg.vm.inEnabled = vm->inEnabled;
+    defer {
+        SWAP(arg.vm.in, vm->in);
+        vm->inEnabled = savedInEnabled;
+    }
+
+    Source savedIn = SourceSaveState(&vm->in);
+    vm->in.imp = MkIface(PipeSrcImp, pipe.pipe);
+    vm->in.arc = pipe.readClose;
+    vm->inEnabled = true;
+
+    arg.vm.out.imp = MkIface(PipeSinkImp, pipe.pipe);
+    arg.vm.out.arc = pipe.writeClose;
+
+    arg.vm.err.imp = vm->err.imp;
+    arg.vm.err.arc = ARCClone(vm->err.arc);
+
     Error err = {};
     {
-        defer { ARCFree(pipe.readClose); }
+        defer { SourceRestoreState(&vm->in, &savedIn); }
+
         i32 code = pthread_create(&arg.tc.tid, NULL, pipeThread, &arg);
         if (code) {
             return Errorf("pipe", "can't create a thread: %v", ErrNo(code));
@@ -1086,11 +1107,13 @@ static Error redirectStdin(VM *vm, int fd, NodeCmd cmd) {
     p->dr = MkIface(LockedLineReader, &p->imp);
     p->arc = MkARC(true, 1, MkFDCloser(fd));
 
-    PUSH(Source, vm->in) = MkIface(DirectReaderSource, &p->dr);
-    PUSH(ARC *, vm->inFreer) = &p->arc.arc;
+    Source saved = SourceSaveState(&vm->in);
+    defer { SourceRestoreState(&vm->in, &saved); }
+
+    vm->in.imp = MkIface(DirectReaderSrcImp, &p->dr);
+    vm->in.arc = &p->arc.arc;
     PUSH(bool, vm->inEnabled) = true;
 
-    defer { ARCFree(&p->arc.arc); }
     return EvalCmd(vm, cmd);
 }
 
@@ -1132,13 +1155,16 @@ static Error redirect(VM *vm, NodeRedirect *redir) {
         );
     }
     if (redir->direction == NRFrom && tab->AsSource != NULL) {
-        T3(Source, ARCPtr, Error) ret = tab->AsSource(expr.v);
+        T3(SrcImp, ARCPtr, Error) ret = tab->AsSource(expr.v);
         if (ret._3.tab) {
             return enrich(vm, redir->base.range, err);
         }
-        PUSH(Source, vm->in) = ret._1;
-        PUSH(ARC *, vm->inFreer) = ret._2;
-        defer { ARCFree(ret._2); }
+
+        Source saved = SourceSaveState(&vm->in);
+        defer { SourceRestoreState(&vm->in, &saved); }
+        vm->in.imp = ret._1;
+        vm->in.arc = ret._2;
+        PUSH(bool, vm->inEnabled) = true;
 
         return UNTIL_ERROR(
             EvalCmd(vm, redir->cmd),
@@ -1612,14 +1638,14 @@ static Value inlineCmd(VM *vm, NodeCmd cmd) {
     box->arc = MkARC(true, 1, MkIface(MemValueFreer, &box->box.m));
     defer { ARCFree(&box->arc.arc); }
 
-    Sink saved = {};
-    SinkSaveState(&vm->out, &saved);
-    defer { SinkRestoreState(&vm->out, &saved); }
+    Sink savedOut = {};
+    SinkSaveState(&vm->out, &savedOut);
+    defer { SinkRestoreState(&vm->out, &savedOut); }
     vm->out.imp = MkIface(BoxSinkImp, &box->box);
     vm->out.arc = &box->arc.arc;
 
-    PUSH(Source, vm->in) = MkIface(EmptySource, (Empty *)NULL);
-    PUSH(ARC *, vm->inFreer) = NULL;
+    Source savedIn = SourceSaveState(&vm->in);
+    defer { SourceRestoreState(&vm->in, &savedIn); }
     PUSH(bool, vm->inEnabled) = false;
 
     Error err = EvalCmd(vm, cmd);
@@ -1666,8 +1692,8 @@ static Value listCmd(VM *vm, NodeCmd cmd) {
     vm->out.imp = MkIface(CaptureSinkImp, &out->c);
     vm->out.arc = &out->arc.arc;
 
-    PUSH(Source, vm->in) = MkIface(EmptySource, (Empty *)NULL);
-    PUSH(ARC *, vm->inFreer) = NULL;
+    Source savedIn = SourceSaveState(&vm->in);
+    defer { SourceRestoreState(&vm->in, &savedIn); }
     PUSH(bool, vm->inEnabled) = false;
 
     Error err = EvalCmd(vm, cmd);

@@ -14,7 +14,7 @@
 #include "vm/stream.h"
 
 TYPE_INFO_IFACE(SinkImp);
-TYPE_INFO_IFACE(Source);
+TYPE_INFO_IFACE(SrcImp);
 
 /*
  * General sink functions
@@ -565,7 +565,7 @@ TYPE_INFO_FIELDS(Pipe)
     TIFIELD(Pipe, canWrite, &NSyncCVPtrTI),
 END_TYPE_INFO_FIELDS
 
-IMPLEMENT(Source, Pipe)
+IMPLEMENT(SrcImp, Pipe)
     .Next = next,
     .NextBatch = nextBatch,
 END_IMPLEMENT
@@ -615,26 +615,13 @@ static Value readerNext(void *self) {
     return PackIface(*dr);
 }
 
-IMPLEMENT(Source, DirectReader)
+IMPLEMENT(SrcImp, DirectReader)
     .Next = readerNext,
 END_IMPLEMENT
 
 /*
  * Box
  */
-
-static Value boxNext(void *self) {
-    Box *box = self;
-    NSyncMuLock(&box->lock);
-    defer { NSyncMuUnlock(&box->lock); }
-
-    if (box->used) {
-        return PackIface(ErrEOF);
-    }
-
-    box->used = true;
-    return MTake(&box->m);
-}
 
 static Error boxPut(void *self, CONSUME Value v) {
     Box *box = self;
@@ -668,10 +655,6 @@ TYPE_INFO_FIELDS(Box)
     TIFIELD(Box, used, &boolTI),
     TIFIELD(Box, lock, &NSyncMuPtrTI),
 END_TYPE_INFO_FIELDS
-
-IMPLEMENT(Source, Box)
-    .Next = boxNext,
-END_IMPLEMENT
 
 IMPLEMENT(SinkImp, Box)
     .Put = boxPut,
@@ -752,7 +735,7 @@ static Error emptyPut(void *self, CONSUME Value v) {
     return NoError;
 }
 
-IMPLEMENT(Source, Empty)
+IMPLEMENT(SrcImp, Empty)
     .Next = emptyNext,
 END_IMPLEMENT
 IMPLEMENT(SinkImp, Empty)
@@ -760,7 +743,44 @@ IMPLEMENT(SinkImp, Empty)
     .PutBatch = emptyPut,
 END_IMPLEMENT
 
-Value NextLineReader(Zone *zone, Reader r) {
+/*
+ * General Source functions
+ */
+
+TYPE_INFO_FIELDS(Source)
+    TIFIELD(Source, pending, &BytesTI),
+    TIFIELD(Source, imp,     &SrcImpTI),
+    TIFIELD(Source, arc,     &ARCTI),
+END_TYPE_INFO_FIELDS
+
+Source SourceSaveState(Source *src) {
+    Source storage = {};
+    storage.imp = src->imp;
+    storage.arc = src->arc;
+    if (src->pending.len > 0) {
+        storage.pending = src->pending;
+        storage.buf = src->buf;
+        src->pending = (Bytes){};
+        src->buf = (Bytes){};
+    }
+    src->imp = MkIface(EmptySrcImp, (Empty *)NULL);
+    src->arc = NULL;
+    return storage;
+}
+
+void SourceRestoreState(Source *src, Source *storage) {
+    ARCFree(src->arc);
+    src->imp = storage->imp;
+    src->arc = storage->arc;
+    src->pending = (Bytes){}; // discard read but not used input
+    if (storage->buf.a != NULL) {
+        free(src->buf.a);
+        src->buf = storage->buf;
+        src->pending = storage->pending;
+    }
+}
+
+static Value nextLineReader(Zone *zone, Reader r) {
     Bytes out = ZBytes(zone, 128 - ValueSize);
     Error err = ReaderAppendNextLine(r, &out);
     if (err.tab) {
@@ -777,11 +797,11 @@ Value NextLineDirectReader(Zone *zone, DirectReader dr) {
         .originalBuf = buf,
         .r = dr,
     };
-    return NextLineReader(zone, MkIface(BufferedReader, &br));
+    return nextLineReader(zone, MkIface(BufferedReader, &br));
 }
 
-Value NextLine(Zone *zone, Source src) {
-    Value v = ICALL(src, Next);
+Value SourceNext(Zone *zone, Source *src) {
+    Value v = ICALL(src->imp, Next);
     if (v.tag != VTIface) {
         return VUnBorrow(v);
     }
@@ -793,7 +813,7 @@ Value NextLine(Zone *zone, Source src) {
 
     Reader r = AS(v, Reader);
     if (r.tab) {
-        return NextLineReader(zone, r);
+        return nextLineReader(zone, r);
     }
 
     DirectReader dr = AS(v, DirectReader);
@@ -804,8 +824,37 @@ Value NextLine(Zone *zone, Source src) {
     Panicf("unexpected type: %t", UnpackIface(v));
 }
 
-Error NextLineAppend(Zone *z, Source src, Bytes *buf) {
-    Value v = ICALL(src, Next);
+T2(Value, bool) SourceNextBatch(Zone *zone, Source *src) {
+    if (src->imp.tab->NextBatch != NULL) {
+        return ICALL(src->imp, NextBatch);
+    }
+    return (T2(Value, bool)){
+        ICALL(src->imp, Next),
+        false
+    };
+}
+
+Value SourceNextAll(Zone *z, Source *src) {
+    Values rows = ZValues(z, 128 - 1);
+    for (;;) {
+        // TODO: perf: batching support
+        Value row = SourceNext(z, src);
+        Error err = AS(row, Error);
+        if (err.tab && ErrEq(err, ErrEOF)) {
+            FREE(err);
+            break;
+        } else if (err.tab) {
+            VRelease(MkListFromValues(rows));
+            return PackIface(err);
+        }
+        APPEND(rows, row);
+    }
+
+    return MkListFromValues(rows);
+}
+
+Error NextLineAppend(Zone *z, Source *src, Bytes *buf) {
+    Value v = ICALL(src->imp, Next);
     Reader r = AS(v, Reader);
     if (r.tab) {
         return ReaderAppendNextLine(r, buf);
@@ -822,22 +871,3 @@ Error NextLineAppend(Zone *z, Source src, Bytes *buf) {
     defer { VRelease(v); }
     return VStrRawWrite(v, MkIface(BytesWriter, buf));
 }
-
-Value NextLines(Zone *z, Source src) {
-    Values rows = ZValues(z, 128 - 1);
-    for (;;) {
-        // TODO: perf: batching support
-        Value row = NextLine(z, src);
-        Error err = AS(row, Error);
-        if (err.tab && ErrEq(err, ErrEOF)) {
-            break;
-        } else if (err.tab) {
-            VRelease(MkListFromValues(rows));
-            return PackIface(err);
-        }
-        APPEND(rows, row);
-    }
-
-    return MkListFromValues(rows);
-}
-

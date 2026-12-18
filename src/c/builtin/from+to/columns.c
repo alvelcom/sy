@@ -58,7 +58,7 @@ static Error fromColumns(void *, VM *vm) {
 
     for (i32 i = 0; ; i++) {
         buf.len = 0;
-        Error err = NextLineAppend(vm->zone, vm->in, &buf);
+        Error err = NextLineAppend(vm->zone, &vm->in, &buf);
         if (err.tab && ErrEq(err, ErrEOF)) {
             break;
         } else if (err.tab) {
@@ -281,7 +281,7 @@ static Error printRow(i32s widths, Values columns, Value row, Writer w) {
 static Error toColumns(void *, VM *vm) {
     defer { VMArgsRestore(vm); }
 
-    Value row = NextLine(vm->zone, vm->in);
+    Value row = SourceNext(vm->zone, &vm->in);
     if (IS(row, Error)) {
         return ErrSkip(AS(row, Error), ErrEOF);
     }
@@ -290,7 +290,7 @@ static Error toColumns(void *, VM *vm) {
     defer { VRelease(keys); }
     Values columns = VListValues(keys);
 
-    Value rows = NextLines(vm->zone, vm->in);
+    Value rows = SourceNextAll(vm->zone, &vm->in);
     if (IS(rows, Error)) {
         return ErrSkip(AS(rows, Error), ErrEOF);
     }

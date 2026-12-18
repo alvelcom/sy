@@ -130,7 +130,7 @@ static Error jobsRun(void *self, VM *vm) {
 
     Error err = {};
     for (;;) {
-        Value func = ICALL(vm->in, Next);
+        Value func = SourceNext(vm->zone, &vm->in);
         err = AS(func, Error);
         if (err.tab) {
             err = ErrSkip(err, ErrInterrupted);

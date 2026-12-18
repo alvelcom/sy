@@ -20,7 +20,7 @@ static Error concat(void *self, VM *vm) {
         if (sep.len && i > 0) {
             BytesWrite(&out, StrToBytes(sep));
         }
-        Error err = NextLineAppend(vm->zone, vm->in, &out);
+        Error err = NextLineAppend(vm->zone, &vm->in, &out);
         if (err.tab && ErrEq(err, ErrEOF)) {
             break;
         } else if (err.tab) {

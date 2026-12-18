@@ -6,7 +6,7 @@
 
 #include "vm/sourcereader.h"
 
-void InitSourceReader(struct SourceReader *sr, Bytes buf, Source src) {
+void InitSourceReader(struct SourceReader *sr, Bytes buf, Source *src) {
     *sr = (struct SourceReader){
         .buf = buf,
         .src = src,
@@ -60,7 +60,7 @@ static Error srFetch(void *self) {
 
     for (;;) {
         if (VZero(sr->current.v)) {
-            sr->current.v = ICALL(sr->src, Next);
+            sr->current.v = ICALL(sr->src->imp, Next);
             sr->curOffset = 0;
         }
         Error err = AS(sr->current.v, Error);

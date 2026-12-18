@@ -68,7 +68,7 @@ static Error fromJSON(void *, VM *vm) {
     defer { VMArgsRestore(vm); }
 
     struct SourceReader sr;
-    InitSourceReader(&sr, LOCAL(Bytes, 128), vm->in);
+    InitSourceReader(&sr, LOCAL(Bytes, 128), &vm->in);
     defer { FinalizeSourceReader(&sr); }
     Reader r = MkIface(SourceReader, &sr);
 
@@ -95,7 +95,7 @@ static Error toJSON(void *, VM *vm) {
     defer { WriterFlush(w); }
 
     for (;;) {
-        Value v = NextLine(vm->zone, vm->in);
+        Value v = SourceNext(vm->zone, &vm->in);
         Error err = AS(v, Error);
         if (err.tab) {
             return ErrSkip(err, ErrEOF);
