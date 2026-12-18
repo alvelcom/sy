@@ -240,6 +240,11 @@ void SinkSaveState(Sink *sink, Sink *storage) {
     storage->imp = sink->imp;
     storage->arc = sink->arc;
     storage->dirty = sink->dirty;
+    if (unlikely(sink->pending.len > 0)) {
+        storage->pending = MAKE_SLICE(Bytes, 0, sink->pending.len);
+        FixedBytesWrite(&storage->pending, sink->pending);
+        sink->pending.len = 0;
+    }
     sink->imp = MkIface(EmptySinkImp, (Empty *)NULL);
     sink->arc = NULL;
     sink->dirty = false;
@@ -247,8 +252,8 @@ void SinkSaveState(Sink *sink, Sink *storage) {
 
 void SinkRestoreState(Sink *sink, Sink *storage) {
     assert(sink->pending.len == 0);
-    if (storage->pending.len) {
-        BytesWrite(&sink->pending, storage->pending);
+    if (unlikely(storage->pending.len)) {
+        FixedBytesWrite(&sink->pending, storage->pending);
         free(storage->pending.a);
     }
     sink->imp = storage->imp;
