@@ -54,7 +54,6 @@ Value NextLine(Zone *zone, Source src);
 Value NextLineReader(Zone *zone, Reader r);
 Error NextLineAppend(Zone *z, Source src, Bytes *buf);
 Value NextLines(Zone *z, Source src);
-T2(Reader, Freer) ValueToReader(CONSUME Value v, isize n, char scratch[n]);
 
 /*
  * Byte streams

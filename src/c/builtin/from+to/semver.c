@@ -20,16 +20,13 @@ static Error from(void *self, VM *vm, i32 inLen) {
         defer { VMArgsRestore(vm); }
         return Errorf("semver", "can't parse %s, expected a string", VTypeName(m->v));
     }
+    Reader r = MkIface(StrReader, &(struct StrReader){ VStrRef(&m->v) });
 
-    char scratch[256];
-    T2(Reader, Freer) ret = ValueToReader(MTake(m), sizeof(scratch), scratch);
     Bytes preReleaseBuf = {}, buildBuf = {};
     defer {
-        FREE(ret._2);
         free(preReleaseBuf.a);
         free(buildBuf.a);
     }
-    Reader r = ret._1;
     Error err = {};
 
     i64 major = ParseI64(r, &err);
@@ -78,10 +75,10 @@ static Error from(void *self, VM *vm, i32 inLen) {
         goto badInput;
     }
 
-    m->v = MkSemVer(
+    MSet(m, MkSemVer(
         vm->zone, I32(major), I32(minor), I32(patch),
         BytesToStr(preRelease), BytesToStr(build)
-    );
+    ));
     return NoError;
 
 badInput:

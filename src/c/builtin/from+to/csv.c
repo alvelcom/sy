@@ -15,15 +15,15 @@ Value colonCSV(Zone *z, CONSUME Value in) {
         return in;
     }
 
-    char scratch[256];
-    T2(Reader, Freer) ret = ValueToReader(in, sizeof(scratch), scratch);
-    Reader r = ret._1;
+    defer { VRelease(in); }
+    if (!VIsStr(in)) {
+        return PackIface(Errorf("semver", "can't parse %s, expected a string", VTypeName(in)));
+    }
+
+    Reader r = MkIface(StrReader, &(struct StrReader){ VStrRef(&in) });
     Bytes buf = {};
     Values out = ZValues(z, 16);
-    defer {
-        ZFreeAny(buf.a);
-        FREE(ret._2);
-    };
+    defer { ZFreeAny(buf.a); };
 
     Error err = {};
     for (;;) {
