@@ -46,6 +46,7 @@ Job MkFDCloserJob(int fd) {
 struct pumpToFD {
     ThreadControl tc;
 
+    Str    name;
     Source src;
     int    dst; // FD
 
@@ -103,9 +104,9 @@ static void *pumpToFD(void *voidArg) {
     Bytes buf = LOCAL(Bytes, 32);
     SHOULD_PASS(FPrintf(
         MkIface(FixedBytesWriter, &buf),
-        "pumpTo(%d)", arg->dst
+        "%s.%d", arg->name, arg->dst
     ));
-    APPEND_LOCAL(buf, 0);
+    APPEND_LOCAL(buf, '\0');
     ThreadSetName(BytesToStr(buf));
 
     defer { Close(arg->dst); };
@@ -185,6 +186,7 @@ static Error pumpToFDJob(void *self) {
 struct pumpFromFD {
     ThreadControl tc;
 
+    Str    name;
     int    src; // FD
     Writer dst;
 
@@ -201,9 +203,9 @@ static void *pumpFromFD(void *voidArg) {
     Bytes buf = LOCAL(Bytes, 32);
     SHOULD_PASS(FPrintf(
         MkIface(FixedBytesWriter, &buf),
-        "pumpFrom(%d)", arg->src
+        "%s.%d", arg->name, arg->src
     ));
-    APPEND_LOCAL(buf, 0);
+    APPEND_LOCAL(buf, '\0');
     ThreadSetName(BytesToStr(buf));
 
     char space[4096];
@@ -246,7 +248,7 @@ static int readerExtractFD(Reader br) {
 }
 
 static T2(int, Error) getSourceFD(
-    Source s, Jobs *cleanBefore, Jobs *cleanAfter, VMStat *vmStat
+    Source s, Str name, Jobs *cleanBefore, Jobs *cleanAfter, VMStat *vmStat
 ) {
     if (s.tab == &EmptySource) {
         int fd = open("/dev/null", O_RDONLY | O_CLOEXEC);
@@ -278,6 +280,7 @@ static T2(int, Error) getSourceFD(
     APPEND_LOCAL(*cleanBefore, MkFDCloserJob(fds[0]));
     struct pumpToFD *arg = NEW(*arg);
     *arg = (struct pumpToFD){
+        .name = name,
         .src = s,
         .dst = fds[1],
         .vmStat = vmStat,
@@ -311,7 +314,7 @@ static int directWriterExtractFD(DirectWriter w) {
 }
 
 static T2(int, Error) getSinkFD(
-    Sink *s, Jobs *cleanBefore, Jobs *cleanAfter, VMStat *vmStat
+    Sink *s, Str name, Jobs *cleanBefore, Jobs *cleanAfter, VMStat *vmStat
 ) {
     if (s->imp.tab == &EmptySinkImp) {
         int fd = open("/dev/null", O_WRONLY | O_CLOEXEC);
@@ -371,6 +374,7 @@ static T2(int, Error) getSinkFD(
     Writer w = MkIface(SinkWriter, s);
     struct pumpFromFD *arg = NEW(*arg);
     *arg = (struct pumpFromFD){
+        .name = name,
         .src = fds[0],
         .dst = w,
         .vmStat = vmStat,
@@ -635,9 +639,9 @@ static Error systemRun(void *self, VM *vm) {
     defer { close(statusPipe[0]); }
     APPEND_LOCAL(beforeWait, MkFDCloserJob(statusPipe[1]));
 
-    T2(int, Error) in = getSourceFD(vm->in,  &beforeWait, &afterWait, &vm->stat);
-    T2(int, Error) out = getSinkFD(&vm->out, &beforeWait, &afterWait, &vm->stat);
-    T2(int, Error) err_ = getSinkFD(&vm->err,&beforeWait, &afterWait, &vm->stat);
+    T2(int, Error) in = getSourceFD(vm->in,   S("stdin"),  &beforeWait, &afterWait, &vm->stat);
+    T2(int, Error) out = getSinkFD(&vm->out,  S("stdout"), &beforeWait, &afterWait, &vm->stat);
+    T2(int, Error) err_ = getSinkFD(&vm->err, S("stderr"), &beforeWait, &afterWait, &vm->stat);
 
     Error errJoin = ErrJoin3(in._2, out._2, err_._2);
     if (errJoin.tab) {
