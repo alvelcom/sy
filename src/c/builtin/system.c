@@ -133,8 +133,8 @@ static void *pumpToFD(void *voidArg) {
             return NULL;
         }
 
-        Reader br = AS(v, Reader);
-        if (!br.tab) {
+        DirectReader dr = AS(v, DirectReader);
+        if (!dr.tab) {
             Error err = (batch ? writeBatch : writeValue)(v, space, w);
             if (err.tab) {
                 arg->err = err;
@@ -144,23 +144,22 @@ static void *pumpToFD(void *voidArg) {
         }
 
         while (!IsThreadCanceled()) {
-            isize written = 0;
-            Error err = ICALL(w, Write, *br.self, &written);
-            if (written > 0) {
-                READER_ADVANCE(br, written);
-            }
-            if (err.tab) {
+            space.len = 0;
+            Error err = ICALL(dr, Read, &space, 0);
+            if (space.len > 0) {
+                FREE(err);
+                err = NoError;
+            } else if (ErrEq(err, ErrEOF)) {
+                FREE(err);
+                break;
+            } else if (err.tab) {
                 arg->err = err;
                 return NULL;
             }
 
-            if (br.self->len == 0) {
-                err = ICALL(br, Fetch);
-            }
+            isize written = 0;
+            err = ICALL(w, Write, space, &written);
             if (err.tab) {
-                if (ErrEq(err, ErrEOF)) {
-                    break;
-                }
                 arg->err = err;
                 return NULL;
             }
@@ -232,16 +231,16 @@ static Error pumpFromFDJob(void *voidArg) {
     return ErrSkip(arg->err, ErrInterrupted);
 }
 
-static int readerExtractFD(Reader br) {
-    if (br.tab == &BufferedReader) {
-        struct BufferedReader *buf = (void *)br.self;
-        DirectReader r = buf->r;
-        if (r.tab == &ANSITermDirectReader) {
-            return ANSITermInFD(r.self);
-        }
-        if (r.tab == &FDDirectReader) {
-            return (intptr_t)r.self;
-        }
+static int readerExtractFD(DirectReader r) {
+    struct LockedLineReader *llr = CAST(r, LockedLineReader);
+    if (llr != NULL) {
+        r = llr->r;
+    }
+    if (r.tab == &ANSITermDirectReader) {
+        return ANSITermInFD(r.self);
+    }
+    if (r.tab == &FDDirectReader) {
+        return (intptr_t)r.self;
     }
 
     return -1;
@@ -262,8 +261,8 @@ static T2(int, Error) getSourceFD(
         return (T2(int, Error)){ fd };
     }
 
-    if (s.tab == &ReaderSource) {
-        int fd = readerExtractFD(*(Reader *)s.self);
+    if (s.tab == &DirectReaderSource) {
+        int fd = readerExtractFD(*(DirectReader *)s.self);
         if (fd >= 0) {
             return (T2(int, Error)){ fd };
         }
@@ -354,18 +353,18 @@ static T2(int, Error) getSinkFD(
         char *space = aligned_alloc(size, size);
         struct {
             Freer2 f;
-            struct BufferedReader r;
+            struct LockedLineReader r;
         } *group = NEW(*group);
-        group->r = (struct BufferedReader){
+        group->r = (struct LockedLineReader){
             .r = MkFDReader(fds[0]),
-            .originalBuf = (Bytes){ space, 0, size },
+            .buf = (Bytes){ space, 0, size },
         };
         group->f[0] = MkFDCloser(fds[0]);
         group->f[1] = MkIface(MallocFreer, (void *)space);
 
         Error err = SinkPutReader(
             s,
-            MkIface(BufferedReader, &group->r),
+            MkIface(LockedLineReader, &group->r),
             MkIface(MallocFreer2, &group->f[0])
         );
         return (T2(int, Error)){ fds[1], err };

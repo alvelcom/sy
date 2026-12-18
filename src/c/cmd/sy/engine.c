@@ -439,7 +439,7 @@ void InitRuntime(Runtime *r, Str2s environ) {
     };
     InitVM(&r->vm, &r->global);
 
-    r->vm.in = MkIface(ReaderSource, &StdIn);
+    r->vm.in = MkIface(DirectReaderSource, &StdIn);
     r->vm.out.imp = MkIface(DirectWriterSinkImp, &StdOut);
     r->vm.err.imp = MkIface(DirectWriterSinkImp, &StdErr);
 

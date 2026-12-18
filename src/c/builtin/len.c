@@ -50,6 +50,14 @@ static Error count(void *self, VM *vm) {
             }
             return err;
         }
+        DirectReader dr = AS(ret._1, DirectReader);
+        struct BufferedReader bufReader = {
+            .r = dr,
+            .originalBuf = LOCAL(Bytes, 4096),
+        };
+        if (dr.tab) {
+            ret._1 = PackIface(MkIface(BufferedReader, &bufReader));
+        }
         Reader br = AS(ret._1, Reader);
         if (br.tab) {
             T2(isize, bool) brRet = countReader(br);

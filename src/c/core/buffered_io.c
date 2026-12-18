@@ -131,7 +131,7 @@ static Error bufAppend(struct BufferedWriter *bw, Bytes b) {
     }
 
     isize fits = ABS(bw->buf.cap) - bw->buf.len;
-    isize wrote = 0; 
+    isize wrote = 0;
     BytesWrite(&bw->buf, SUBSLICE(b, 0, fits));
 
     Error err = ICALL(bw->w, Write, bw->buf, &wrote);

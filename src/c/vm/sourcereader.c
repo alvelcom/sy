@@ -42,7 +42,7 @@ static isize append(struct SourceReader *sr, Bytes b, isize bOffset) {
     }
 
     isize toCopy = MIN(b.len - bOffset, sr->buf.cap - sr->buf.len);
-    FixedBytesWrite(&sr->buf, SUBSLICE(b, bOffset, bOffset + toCopy));    
+    FixedBytesWrite(&sr->buf, SUBSLICE(b, bOffset, bOffset + toCopy));
     sr->out = sr->buf;
     return toCopy;
 }
@@ -78,29 +78,31 @@ static Error srFetch(void *self) {
                 return NoError;
             }
         }
-        Reader r = AS(sr->current.v, Reader);
-        if (r.tab) {
-            isize oldLen = sr->out.len;
-            sr->curOffset += append(sr, *r.self, sr->curOffset);
-            if (oldLen < sr->out.len) {
+        DirectReader dr = AS(sr->current.v, DirectReader);
+        if (dr.tab) {
+            isize len = sr->out.len;
+            if (sr->out.a != sr->buf.a) {
+                if (len > 0) {
+                    own(sr);
+                } else {
+                    sr->buf.len = 0;
+                    sr->out = sr->buf;
+                }
+            }
+            sr->out.cap = sr->buf.cap;
+            Error err = ICALL(dr, Read, &sr->out, 0);
+            if (!err.tab) {
                 return NoError;
             }
-
-            READER_ADVANCE(r, sr->curOffset - sr->out.len);
-            sr->curOffset = 0;
-            Error err = ICALL(r, Fetch);
             if (ErrEq(err, ErrEOF)) {
-                own(sr);
+                FREE(err);
                 MClean(&sr->current);
-                continue;
+                if (len == sr->out.len) {
+                    continue;
+                }
+                return NoError;
             }
-            if (err.tab) {
-                MClean(&sr->current);
-                return err;
-            }
-            sr->curOffset += append(sr, *r.self, sr->curOffset);
-            assert(oldLen != sr->out.len);
-            return NoError;
+            return err;
         }
 
         defer { MClean(&sr->current); }

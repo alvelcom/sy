@@ -70,7 +70,7 @@ static inline DirectWriter MkFDWriter(int fd)      { return MkIface(FDDirectWrit
 static inline DirectWriter MkFDForceWriter(int fd) { return MkIface(FDDirectForceWriter, (void*)(intptr_t)fd); }
 static inline Freer  MkFDCloser(int fd)            { return MkIface(FDCloser, (void*)(intptr_t)fd); }
 
-extern Reader StdIn;
+extern DirectReader StdIn;
 extern DirectWriter StdOut;
 extern DirectWriter StdErr;
 extern DirectWriter StdDebug;

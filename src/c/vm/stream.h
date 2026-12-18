@@ -10,7 +10,10 @@
 #include "vm/value.h"
 
 INTERFACE(Source)
-    Value           (*Next     )(void *self);
+    /* required */
+    Value (*Next)(void *self);
+
+    /* optional */
     T2(Value, bool) (*NextBatch)(void *self); // optional
 END_INTERFACE
 
@@ -20,7 +23,7 @@ INTERFACE(SinkImp)
 
     /* optional */
     Error (*PutBatch )(void *self, CONSUME Value batch);
-    Error (*PutReader)(void *self, Reader r, Freer f);
+    Error (*PutReader)(void *self, DirectReader r, Freer f);
 END_INTERFACE
 
 typedef struct {
@@ -37,7 +40,7 @@ Error SinkFlushln  (Sink *sink); // same but add \n at the end if it wasn't here
 void  SinkDiscard  (Sink *sink); // discard all pending stuff
 Error SinkPut      (Sink *sink, CONSUME Value v);
 Error SinkPutBatch (Sink *sink, CONSUME Value batch);
-Error SinkPutReader(Sink *sink, CONSUME Reader r, Freer f);
+Error SinkPutReader(Sink *sink, CONSUME DirectReader r, Freer f);
 Error SinkPutDoc   (Sink *sink, Doc doc);
 bool  SinkCanPutReader(Sink *sink);
 void  SinkClose    (Sink *sink);
@@ -51,14 +54,14 @@ IMPLEMENT_PROTO(Writer, SinkWriter, Sink);
  * Source funcs
  */
 Value NextLine(Zone *zone, Source src);
-Value NextLineReader(Zone *zone, Reader r);
+Value NextLineDirectReader(Zone *zone, DirectReader r);
 Error NextLineAppend(Zone *z, Source src, Bytes *buf);
 Value NextLines(Zone *z, Source src);
 
 /*
  * Byte streams
  */
-IMPLEMENT_PROTO(Source, ReaderSource, Reader);
+IMPLEMENT_PROTO(Source,  DirectReaderSource,  DirectReader);
 IMPLEMENT_PROTO(SinkImp, DirectWriterSinkImp, DirectWriter);
 
 /*
@@ -68,7 +71,7 @@ typedef struct ALIGN16 {
     // private
     Value v;
     union {
-        Freer freer;     // if v is a Reader
+        Freer freer;     // if v is a DirectReader
         struct { usize zero; bool isBatch; };
     };
 } PipeItem;

@@ -785,9 +785,9 @@ static Error forOverSource(VM *vm, NodeFor *f, Source source) {
         } else {
             // handle individuals
             Value v = ret._1;
-            Reader br = AS(v, Reader);
-            if (br.tab) {
-                v = NextLineReader(vm->zone, br);
+            DirectReader dr = AS(v, DirectReader);
+            if (dr.tab) {
+                v = NextLineDirectReader(vm->zone, dr);
             }
 
             Error err = AS(v, Error);
@@ -1074,19 +1074,19 @@ static Error redirectStdout(VM *vm, int fd, NodeCmd cmd) {
 static Error redirectStdin(VM *vm, int fd, NodeCmd cmd) {
     struct {
         ARC1 arc;
-        Reader br;
-        struct BufferedReader imp;
-        char ALIGN16 buf[128 * 1024];
+        DirectReader dr;
+        struct LockedLineReader imp;
+        char ALIGN16 buf[4096];
     } *p = NEW(*p);
 
-    p->imp = (struct BufferedReader){
+    p->imp = (struct LockedLineReader){
         .r = MkFDReader(fd),
-        .originalBuf = (Bytes){ p->buf, 0, sizeof(p->buf) },
+        .buf = (Bytes){ p->buf, 0, sizeof(p->buf) },
     };
-    p->br = MkIface(BufferedReader, &p->imp);
+    p->dr = MkIface(LockedLineReader, &p->imp);
     p->arc = MkARC(true, 1, MkFDCloser(fd));
 
-    PUSH(Source, vm->in) = MkIface(ReaderSource, &p->br);
+    PUSH(Source, vm->in) = MkIface(DirectReaderSource, &p->dr);
     PUSH(ARC *, vm->inFreer) = &p->arc.arc;
     PUSH(bool, vm->inEnabled) = true;
 

@@ -19,13 +19,12 @@ struct ALIGN32 SFD {
     atomic bool closed;
 
     DirectWriter writer;
+    DirectReader reader;
 
     ARC1 arc;
 
-    // TODO: buffering should be done on the thread level
-    char   buf[128];
-    struct BufferedReader bufReader;
-    Reader reader;
+    struct LockedLineReader lockedReader;
+    char buf[];
 };
 
 IMPLEMENT_PROTO(Freer, VFDFreer,    Stored);
@@ -33,16 +32,20 @@ IMPLEMENT_PROTO(Freer, VFDFreerDec, Stored);
 
 Value MkVFD(Zone *z, int fd, bool isWriter) {
     assert(fd >= 0);
-    struct SFD *s = (void *)ZAlloc(z, VFD, ZSIZEOF(struct SFD));
+    isize size = ZSIZEOF(struct SFD);
+    if (!isWriter) {
+        size = 4096 / ValueSize;
+    }
+    struct SFD *s = (void *)ZAlloc(z, VFD, size);
     s->fd = fd;
     if (isWriter) {
         s->writer = MkFDWriter(fd);
     } else {
-        s->bufReader = (struct BufferedReader){
+        s->lockedReader = (struct LockedLineReader){
             .r = MkFDReader(fd),
-            .originalBuf = (Bytes){ s->buf, 0, sizeof(s->buf) },
+            .buf = (Bytes){ s->buf, 0, (size - ZSIZEOF(struct SFD)) / ValueSize },
         };
-        s->reader = MkIface(BufferedReader, &s->bufReader);
+        s->reader = MkIface(LockedLineReader, &s->lockedReader);
     }
     s->closed = false;
     s->arc = MkARC(false, 1, MkIface(VFDFreerDec, (Stored *)(void *)s));
@@ -139,7 +142,7 @@ T3(Source, ARCPtr, Error) vFDAsSource(Value CONSUME in) {
         VRelease(in);
     }
     return (T3(Source, ARCPtr, Error)){
-        ._1 = MkIface(ReaderSource, &s->reader),
+        ._1 = MkIface(DirectReaderSource, &s->reader),
         ._2 = &s->arc.arc
     };
 }

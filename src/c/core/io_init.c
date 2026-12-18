@@ -10,10 +10,10 @@
 
 static char stdInBuffer[4096];
 
-Reader StdIn = MkIface(BufferedReader, &(struct BufferedReader){
-    .r = { &FDDirectReader, (void *)(intptr_t)0 },
-    .originalBuf.a   = stdInBuffer,
-    .originalBuf.cap = sizeof(stdInBuffer),
+DirectReader StdIn = MkIface(LockedLineReader, &(struct LockedLineReader){
+    .buf.a   = stdInBuffer,
+    .buf.cap = sizeof(stdInBuffer),
+    .r       = { &FDDirectReader, (void *)(intptr_t)0 },
 });
 
 DirectWriter StdOut = { &FDDirectWriter, (void *)(intptr_t)1 };
@@ -27,7 +27,7 @@ static void init() __attribute__((constructor));
 static void init() {
     if (isatty(0)) {
         StdTerm.in = MkFDReader(0);
-        CAST(StdIn, BufferedReader)->r = MkIface(
+        CAST(StdIn, LockedLineReader)->r = MkIface(
             ANSITermDirectReader, &StdTerm
         );
     }

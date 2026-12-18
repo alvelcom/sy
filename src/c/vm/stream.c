@@ -232,7 +232,7 @@ bool SinkCanPutReader(Sink *sink) {
     return sink->imp.tab->PutReader != NULL;
 }
 
-Error SinkPutReader(Sink *sink, Reader r, Freer f) {
+Error SinkPutReader(Sink *sink, DirectReader r, Freer f) {
     return ICALL(sink->imp, PutReader, r, f);
 }
 
@@ -282,7 +282,7 @@ Pipe InitPipe(u32 size, PipeItem ring[size], Freer onFullClose) {
 }
 
 static void freePipeItem(PipeItem item) {
-    Reader br = AS(item.v, Reader);
+    DirectReader br = AS(item.v, DirectReader);
     if (br.tab) {
         FREE(item.freer);
     } else {
@@ -332,7 +332,7 @@ static Error pipePutValue(void *self, CONSUME Value v) {
     return push(self, (PipeItem){ .v = v, .isBatch = false });
 }
 
-static Error pipePutReader(void *self, Reader r, Freer f) {
+static Error pipePutReader(void *self, DirectReader r, Freer f) {
     return push(self, (PipeItem){ .v = PackIface(r), .freer = f });
 }
 
@@ -376,15 +376,19 @@ static Value next(void *self) {
     bool repeat = false;
     u32 idx = r % pipe->n;
     PipeItem item = pipe->ring[idx];
-    Reader rd = AS(item.v, Reader);
-    if (rd.tab) {
-        if (rd.self->len == 0) {
-            FREE(ICALL(rd, Fetch));
-        }
-        if (rd.self->len > 0) {
+    DirectReader dr = AS(item.v, DirectReader);
+    if (dr.tab) {
+        Error err = ICALL(dr, Read, NULL, 0);
+        if (!err.tab) {
             NSyncMuUnlock(&pipe->lock);
-            return item.v;
+            return PackIface(dr);
         }
+        if (!ErrEq(err, ErrEOF)) {
+            NSyncMuUnlock(&pipe->lock);
+            return PackIface(err);
+        }
+
+        FREE(err);
         FREE(item.freer);
         repeat = true;
     } else if (item.isBatch) {
@@ -450,15 +454,19 @@ static T2(Value, bool) nextBatch(void *self) {
     bool repeat = false;
     u32 idx = r % pipe->n;
     PipeItem item = pipe->ring[idx];
-    Reader rd = AS(item.v, Reader);
-    if (rd.tab) {
-        if (rd.self->len == 0) {
-            FREE(ICALL(rd, Fetch));
-        }
-        if (rd.self->len > 0) {
+    DirectReader dr = AS(item.v, DirectReader);
+    if (dr.tab) {
+        Error err = ICALL(dr, Read, NULL, 0);
+        if (!err.tab) {
             NSyncMuUnlock(&pipe->lock);
-            return (T2(Value, bool)){ item.v, false };
+            return (T2(Value, bool)){ PackIface(dr), false };
         }
+        if (!ErrEq(err, ErrEOF)) {
+            NSyncMuUnlock(&pipe->lock);
+            return (T2(Value, bool)){ PackIface(err), false };
+        }
+
+        FREE(err);
         FREE(item.freer);
         repeat = true;
     }
@@ -536,9 +544,9 @@ static void pipeReadClose(void *self) {
 Error pipeItemFormat(void *ptr, struct Format fmt, Writer w) {
     PipeItem *item = ptr;
 
-    Reader br = AS(item->v, Reader);
-    if (br.tab) {
-        return FPrintf(w, "{%v, .freer = %v}", br, item->freer);
+    DirectReader dr = AS(item->v, DirectReader);
+    if (dr.tab) {
+        return FPrintf(w, "{%v, .freer = %v}", dr, item->freer);
     } else {
         return FPrintf(w, "{%v, .isBatch = %d}",
             MkIface(ValueFormatter, &item->v), item->isBatch);
@@ -595,22 +603,20 @@ IMPLEMENT(SinkImp, DirectWriter)
 END_IMPLEMENT
 
 /*
- * Reader-based source
+ * DirectReader-based source
  */
 
-static Value bufReaderNext(void *self) {
-    Reader *r = self;
-    if (r->self->len == 0) {
-        Error err = ICALL(*r, Fetch);
-        if (err.tab) {
-            return PackIface(err);
-        }
+static Value readerNext(void *self) {
+    DirectReader *dr = self;
+    Error err = ICALL(*dr, Read, NULL, 0);
+    if (err.tab) {
+        return PackIface(err);
     }
-    return PackIface(*r);
+    return PackIface(*dr);
 }
 
-IMPLEMENT(Source, Reader)
-    .Next = bufReaderNext,
+IMPLEMENT(Source, DirectReader)
+    .Next = readerNext,
 END_IMPLEMENT
 
 /*
@@ -754,6 +760,26 @@ IMPLEMENT(SinkImp, Empty)
     .PutBatch = emptyPut,
 END_IMPLEMENT
 
+Value NextLineReader(Zone *zone, Reader r) {
+    Bytes out = ZBytes(zone, 128 - ValueSize);
+    Error err = ReaderAppendNextLine(r, &out);
+    if (err.tab) {
+        free(out.a);
+        return PackIface(err);
+    }
+    return MkStrFromBytes(out);
+}
+
+Value NextLineDirectReader(Zone *zone, DirectReader dr) {
+    Bytes buf = LOCAL(Bytes, 16);
+    buf.cap = 1;
+    struct BufferedReader br = {
+        .originalBuf = buf,
+        .r = dr,
+    };
+    return NextLineReader(zone, MkIface(BufferedReader, &br));
+}
+
 Value NextLine(Zone *zone, Source src) {
     Value v = ICALL(src, Next);
     if (v.tag != VTIface) {
@@ -766,21 +792,16 @@ Value NextLine(Zone *zone, Source src) {
     }
 
     Reader r = AS(v, Reader);
-    if (unlikely(!r.tab)) {
-        Panicf("NextLine: unexpected type: %t", UnpackIface(v));
+    if (r.tab) {
+        return NextLineReader(zone, r);
     }
 
-    return NextLineReader(zone, r);
-}
-
-Value NextLineReader(Zone *zone, Reader r) {
-    Bytes out = ZBytes(zone, 128 - ValueSize);
-    Error err = ReaderAppendNextLine(r, &out);
-    if (err.tab) {
-        free(out.a);
-        return PackIface(err);
+    DirectReader dr = AS(v, DirectReader);
+    if (dr.tab) {
+        return NextLineDirectReader(zone, dr);
     }
-    return MkStrFromBytes(out);
+
+    Panicf("unexpected type: %t", UnpackIface(v));
 }
 
 Error NextLineAppend(Zone *z, Source src, Bytes *buf) {
@@ -788,6 +809,10 @@ Error NextLineAppend(Zone *z, Source src, Bytes *buf) {
     Reader r = AS(v, Reader);
     if (r.tab) {
         return ReaderAppendNextLine(r, buf);
+    }
+    DirectReader dr = AS(v, DirectReader);
+    if (dr.tab) {
+        v = NextLineDirectReader(z, dr);
     }
     Error err = AS(v, Error);
     if (err.tab) {
