@@ -788,11 +788,6 @@ static Error forOverSource(VM *vm, NodeFor *f) {
         } else {
             // handle individuals
             Value v = ret._1;
-            DirectReader dr = AS(v, DirectReader);
-            if (dr.tab) {
-                v = NextLineDirectReader(vm->zone, dr);
-            }
-
             Error err = AS(v, Error);
             if (err.tab && ErrEq(err, ErrEOF)) {
                 break;

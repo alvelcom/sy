@@ -21,23 +21,32 @@ INTERFACE(SrcImp)
 END_INTERFACE
 
 typedef struct {
-    Bytes  pending;
-    Bytes  buf;
+    /* public */
+    Bytes  out; // part of the Reader interface
     SrcImp imp;
     ARC   *arc;
+
+    /* private */
+    Bytes buf;
+    MemValue current;
+    i32 batchPos, batchLen;
 } Source;
 
 TYPE_INFO_PROTO(Source);
 
-Value SourceNext(Zone *z, Source *src);
-T2(Value, bool) SourceNextBatch(Zone *z, Source *src);
-Value SourceNextAll(Zone *z, Source *src);
-
-Error NextLineAppend(Zone *z, Source *src, Bytes *buf);
-Value NextLineDirectReader(Zone *zone, DirectReader r);
-
+void InitSource(Source *src);
+void FinalizeSource(Source *src);
 Source SourceSaveState(Source *src); // Reset source to an empty state
 void SourceRestoreState(Source *src, Source *CONSUME storage);
+
+Value SourceNext(Zone *z, Source *src);
+Value SourceNextAll(Zone *z, Source *src);
+T2(Value, bool) SourceNextBatch(Zone *z, Source *src);
+
+Reader SourceAsReader(Source *src);
+Reader SourceAsTextReader(Source *src);
+
+Error NextLineAppend(Zone *z, Source *src, Bytes *buf);
 
 /*
  * Sink

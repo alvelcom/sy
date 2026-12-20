@@ -60,7 +60,7 @@ static Error srFetch(void *self) {
 
     for (;;) {
         if (VZero(sr->current.v)) {
-            sr->current.v = ICALL(sr->src->imp, Next);
+            sr->current.v = SourceNext(NULL, sr->src);
             sr->curOffset = 0;
         }
         Error err = AS(sr->current.v, Error);

@@ -56,9 +56,6 @@ void InitVM(VM *vm, Global *global) {
         .env.v = MkEmptyMap,
         .cookies.v = MkEmptyList,
 
-        .in  = (Source){
-            .imp = MkIface(EmptySrcImp, (Empty *)NULL),
-        },
         .out = (Sink){
             .pending = { aligned_alloc(PAGE_SIZE, outSinkBuf), 0, outSinkBuf },
             .imp = MkIface(EmptySinkImp, (Empty *)NULL),
@@ -73,6 +70,7 @@ void InitVM(VM *vm, Global *global) {
     vm->stack.a[0] = (MemValue){};
     vm->stack.a += 1;
     vm->stack.cap -= 1;
+    InitSource(&vm->in);
 }
 
 void VMNewThread(VM *child, VM *parent) {
@@ -96,8 +94,9 @@ void FreeVM(VM *vm) {
     MCleanAll(vm->stack);
     MCleanAll(E2Ms(vm->argstack));
 
+    FinalizeSource(&vm->in);
+
     vm->stack.a -= 1;
-    free(vm->in.buf.a);
     free(vm->out.pending.a);
     free(vm->err.pending.a);
     free(vm->stack.a);

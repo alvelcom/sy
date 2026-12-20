@@ -68,19 +68,12 @@ Bytes ReadTillAnyByte3(Reader r, u8 a, u8 b, u8 c, Bytes *buf, Error *err) {
     PANICF("not reachable");
 }
 
-static Bytes trimLastR(Bytes s) {
-    if (s.len && LAST(s) == '\r') {
-        s.len--;
-    }
-    return s;
-}
-
 Error ReaderAppendNextLine(Reader r, Bytes *buf) {
     for (;;) {
         Bytes space = *r.self;
         isize pos = BytesIndexByte(space, '\n');
         if (pos >= 0) {
-            BytesWrite(buf, trimLastR(SUBSLICE(space, 0, pos)));
+            BytesWrite(buf, SUBSLICE(space, 0, pos));
             READER_ADVANCE(r, pos + 1);
             return NoError;
         }
@@ -89,8 +82,11 @@ Error ReaderAppendNextLine(Reader r, Bytes *buf) {
         READER_ADVANCE(r, space.len);
 
         Error err = ICALL(r, Fetch);
-        if (err.tab) {
-            return buf->len ? ErrSkip(err, ErrEOF) : err;
+        if (r.self->len > 0 && ErrEq(err, ErrEOF)) {
+            FREE(err);
+            continue;
+        } else if (err.tab) {
+            return err;
         }
     }
 }
