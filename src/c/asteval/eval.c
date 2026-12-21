@@ -591,7 +591,7 @@ static Error forChain(VM *vm, NodeCmd chain, CONSUME Value current) {
                 )
             );
         }
-        if (cond._bool.b) {
+        if (VIsTrue(cond)) {
             return forChain(vm, chain.forIf->chain, current);
         } else {
             VRelease(current);
@@ -860,7 +860,7 @@ static Error if_(VM *vm, NodeIf *node) {
         );
     }
 
-    return EvalCmd(vm, v._bool.b ? node->then : node->otherwise);
+    return EvalCmd(vm, VIsTrue(v) ? node->then : node->otherwise);
 }
 
 static Error while_(VM *vm, NodeWhile *node) {
@@ -878,7 +878,7 @@ static Error while_(VM *vm, NodeWhile *node) {
                 Errorf("while", "while condition must be a bool, instead got ", VTypeName(v))
             );
         }
-        if (!v._bool.b) {
+        if (!VIsTrue(v)) {
             return NoError;
         }
 
@@ -1339,7 +1339,7 @@ static Value binary(VM *vm, NodeBinary *binary) {
                 "but got %q as a left one", name
             ));
         }
-        if (!left._bool.b) {
+        if (!VIsTrue(left)) {
             return left;
         }
         Value right = expression(vm, binary->right);
@@ -1370,7 +1370,7 @@ static Value binary(VM *vm, NodeBinary *binary) {
                 "but got %q as a left one", name
             ));
         }
-        if (left._bool.b) {
+        if (VIsTrue(left)) {
             return left;
         }
         Value right = expression(vm, binary->right);

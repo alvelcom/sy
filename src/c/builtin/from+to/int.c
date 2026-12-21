@@ -46,7 +46,7 @@ static Error fromInt(void *self, VM *vm, i32 inLen) {
         m->v = MkInt(f);
     }
     if (VType(m->v) == VBool) {
-        m->v = MkInt(m->v._bool.b ? 1 : 0);
+        m->v = MkInt(VIsTrue(m->v) ? 1 : 0);
     }
     if (VType(m->v) != VInt) {
         defer { VMArgsRestore(vm); }

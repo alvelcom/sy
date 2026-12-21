@@ -772,6 +772,18 @@ static inline bool VIsMap(Value in) {
     }
 }
 
+static inline bool VIsTrue(Value in) {
+    return VType(in) == VBool && in._bool.b;
+}
+
+static inline bool VIsFalse(Value in) {
+    return VType(in) == VBool && in._bool.b == false;
+}
+
+static inline bool VIsFalseOrNull(Value in) {
+    return VType(in) == VNull || (VType(in) == VBool && !in._bool.b);
+}
+
 #define VTRY(expr) ({                       \
     Error _vtry_err = (expr);               \
     if (unlikely(_vtry_err.tab)) {          \

@@ -408,7 +408,7 @@ static void runTests(
         HoldMod holder = {
             .cmd = tests
         };
-        if (!vm->stack.a[0].v._bool.b) {
+        if (!VIsTrue(vm->stack.a[0].v)) {
             tests = MkIface(HoldModCmd, &holder);
         } else {
             EPrintf("\ttest %s\n", BytesToStr(*testname));
@@ -454,6 +454,10 @@ static Error test(void *self, VM *vm) {
 
         monotonic start = NOW();
 
+        if (VIsTrue(vm->stack.a[0].v)) {
+            EPrintf("Running tests from %s\n", VStrRef(&v));
+        }
+
         SourceErrors errs = {};
         T2(Cmd, Error) ret = RuntimeLoadTest(
             runtime, VStrRef(&v), &errs
@@ -471,10 +475,6 @@ static Error test(void *self, VM *vm) {
         }
         if (!cmd.tab) {
             continue;
-        }
-
-        if (vm->stack.a[0].v._bool.b) {
-            EPrintf("Running tests from %s\n", VStrRef(&v));
         }
 
         TestStats stats = {};
