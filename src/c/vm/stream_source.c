@@ -9,6 +9,9 @@
 #include "vm/alloc.h"
 #include "vm/stream.h"
 
+const Str _errTextSource = S("text source: can't switch mid value");
+#define ErrTextSource MkStaticError(_errTextSource)
+
 TYPE_INFO_FIELDS(Source)
     TIFIELD(Source, out, &BytesTI),
     TIFIELD(Source, imp, &SrcImpTI),
@@ -17,6 +20,7 @@ END_TYPE_INFO_FIELDS
 
 static void srcSetEmpty(Source *src) {
     MSet(&src->current, (Value){ .type = VEnd });
+    src->textSeen = 0;
 }
 
 void InitSource(Source *src) {
@@ -63,13 +67,20 @@ static Error drSrcFetch(void *self) {
     DirectReader dr = AS(src->current.v, DirectReader);
     assert(dr.tab);
 
-    if (src->out.len > 0) {
+    if (unlikely(src->buf.cap < 4096)) {
+        Bytes buf = MAKE_SLICE(Bytes, src->out.len, 32 * 1024);
+        if (src->out.len > 0) {
+            memmove(buf.a, src->out.a, src->out.len);
+        }
+        free(src->buf.a);
+        src->buf = buf;
+    } else if (src->out.len > 0) {
         if (src->out.a != src->buf.a) {
             memmove(src->buf.a, src->out.a, src->out.len);
         }
         src->buf.len = src->out.len;
-    } else if (src->buf.a == NULL) {
-        src->buf = MAKE_SLICE(Bytes, 0, 32 * 1024);
+    } else {
+        src->buf.len = 0;
     }
     src->out = src->buf;
 
@@ -100,6 +111,7 @@ static Error srcFetch(Source *src) {
         MSet(&src->current, batch._1);
         src->batchPos = 0;
         src->batchLen = len;
+        src->textSeen = 0;
         return NoError;
     }
 
@@ -108,6 +120,7 @@ static Error srcFetch(Source *src) {
         assert(IS(out, DirectReader));
     }
     MSet(&src->current, out);
+    src->textSeen = 0;
     return NoError;
 }
 
@@ -147,6 +160,19 @@ Value srcDirectReader(Zone *z, Source *src) {
     return MkStrFromBytes(out);
 }
 
+static void srcAdvance(Source *src) {
+    if (src->batchLen > 0) {
+        src->batchPos++;
+        if (src->batchPos >= src->batchLen) {
+            srcSetEmpty(src);
+            src->batchPos = 0;
+            src->batchLen = 0;
+        }
+    } else {
+        srcSetEmpty(src);
+    }
+}
+
 Value SourceNext(Zone *zone, Source *src) {
     if (VType(src->current.v) == VEnd) {
         VTRY(srcFetch(src));
@@ -154,23 +180,29 @@ Value SourceNext(Zone *zone, Source *src) {
 
     if (IS(src->current.v, DirectReader)) {
         MUST_TAIL return srcDirectReader(zone, src);
-    } else if (src->batchPos < src->batchLen) {
-        Value out = VIndexTake(src->current.v, src->batchPos);
-        src->batchPos++;
-        if (src->batchPos >= src->batchLen) {
-            srcSetEmpty(src);
-            src->batchPos = 0;
-            src->batchLen = 0;
-        }
-        return out;
+    }
+
+    Value out;
+    if (src->batchPos < src->batchLen) {
+        out = VIndexTake(src->current.v, src->batchPos);
+        srcAdvance(src);
     } else {
-        Value out = MTake(&src->current);
+        out = MTake(&src->current);
         srcSetEmpty(src);
         if (out.tag == VTIface) {
             Panicf("shouldn't return %t", UnpackIface(out));
         }
-        return out;
     }
+    if (src->textSeen > 0) {
+        if (src->out.len > src->textSeen) {
+            VRelease(out);
+            return PackIface(Errorf("textstream", "bad mixing of source modes"));
+        }
+        isize shift = src->textSeen - src->out.len;
+        src->textSeen = 0;
+        return VStrSlice(out, shift, VStrRef(&out).len);
+    }
+    return out;
 }
 
 T2(Value, bool) SourceNextBatch(Zone *zone, Source *src) {
@@ -181,7 +213,7 @@ T2(Value, bool) SourceNextBatch(Zone *zone, Source *src) {
         }
     }
 
-    if (src->batchPos < src->batchLen) {
+    if (src->textSeen == 0 && src->batchPos < src->batchLen) {
         Value batch = MTake(&src->current);
         srcSetEmpty(src);
         batch = VTypeTab(batch)->Slice(batch, MkInt(src->batchPos), MkInt(src->batchLen));
@@ -226,4 +258,93 @@ Error NextLineAppend(Zone *z, Source *src, Bytes *buf) {
     return VStrRawWrite(v, MkIface(BytesWriter, buf));
 }
 
+static Error textFetch(void *self);
+static Error textRead(void *self, Bytes *buf) {
+    Source *src = self;
+    if (src->out.len == 0) {
+        TRY(textFetch(src));
+    }
+    assert(src->out.len > 0);
 
+    isize len = MIN(src->out.len, buf->cap - buf->len);
+    FixedBytesWrite(buf, SUBSLICE(src->out, 0, len));
+    src->out = SHIFT(src->out, len);
+    return NoError;
+}
+
+static Error textFetch(void *self) {
+    Source *src = self;
+    if (VType(src->current.v) == VEnd) {
+        TRY(srcFetch(src));
+    }
+
+    DirectReader dr = AS(src->current.v, DirectReader);
+    if (dr.tab) {
+        isize len = src->out.len;
+        Error err = drSrcFetch(src);
+        if (!err.tab) {
+            return NoError;
+        }
+        if (!ErrEq(err, ErrEOF)) {
+            return err;
+        }
+        srcSetEmpty(src);
+        if (len < src->out.len) {
+            return NoError;
+        }
+        MUST_TAIL return textFetch(src);
+    }
+
+    // Don't call Fetch on a full-ish buffer
+    assert(src->out.len < 128);
+
+    // Grab next value
+    Value v = MBorrow(&src->current);
+    if (src->batchLen > 0) {
+        v = VIndexInt(v, src->batchPos);
+    }
+    if (!VIsStr(v)) {
+        return Errorf("textsource", "type %q is not a string", VTypeName(v));
+    }
+    Bytes str = SHIFT(StrToBytes(VStrRef(&v)), src->textSeen);
+
+    // forward string directly
+    if (v.tag == VTStr && src->out.len <= src->textSeen && str.len > 0) {
+        src->out = str;
+        src->textSeen += str.len;
+        return NoError;
+    }
+
+    // Shift to the beggining of the buffer
+    if (src->buf.a == NULL) {
+        src->buf = MAKE_SLICE(Bytes, 0, 1024);
+    }
+    if (src->buf.a != src->out.a) {
+        if (src->out.len > 0) {
+            memmove(src->buf.a, src->out.a, src->out.len);
+        }
+        src->out.a = src->buf.a;
+    }
+    src->buf.len = src->out.len;
+    src->out.cap = src->buf.cap;
+    if (str.len < 32) {
+        FixedBytesWrite(&src->out, str);
+        FixedBytesWrite(&src->out, B("\n"));
+        srcAdvance(src);
+        return NoError;
+    } else {
+        FixedBytesWrite(&src->out, SUBSLICE(str, 0, 16));
+        src->textSeen += 16;
+        return NoError;
+    }
+}
+
+IMPLEMENT_PROTO(Reader, TextSourceReader, Source);
+IMPLEMENT_CUSTOM(Reader, TextSourceReader, Source)
+    .Read = textRead,
+    .Fetch = textFetch,
+END_IMPLEMENT
+
+Reader SourceAsTextReader(Source *src) {
+    return MkIface(TextSourceReader, src);
+}

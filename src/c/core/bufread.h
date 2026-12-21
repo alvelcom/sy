@@ -10,8 +10,11 @@
 
 static always_inline u8 ReaderPeekChar(Reader r, Error *err) {
     if (unlikely(r.self->len == 0)) {
-        *err = ICALL(r, Fetch);
-        if (err->tab) {
+        Error tmp = ICALL(r, Fetch);
+        if (tmp.tab && r.self->len > 0) {
+            FREE(tmp);
+        } else if (tmp.tab) {
+            *err = tmp;
             return 0;
         }
     }

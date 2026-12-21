@@ -29,7 +29,8 @@ typedef struct {
     /* private */
     Bytes buf;
     MemValue current;
-    i32 batchPos, batchLen;
+    i32   batchPos, batchLen;
+    isize textSeen;
 } Source;
 
 TYPE_INFO_PROTO(Source);
@@ -43,7 +44,6 @@ Value SourceNext(Zone *z, Source *src);
 Value SourceNextAll(Zone *z, Source *src);
 T2(Value, bool) SourceNextBatch(Zone *z, Source *src);
 
-Reader SourceAsReader(Source *src);
 Reader SourceAsTextReader(Source *src);
 
 Error NextLineAppend(Zone *z, Source *src, Bytes *buf);

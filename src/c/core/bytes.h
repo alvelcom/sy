@@ -41,7 +41,13 @@ static always_inline void BytesWrite(Bytes *into, Bytes from) {
 }
 
 static always_inline void FixedBytesWrite(Bytes *into, Bytes from) {
-    assert(into->cap - into->len >= from.len);
+    if (into->cap - into->len < from.len) {
+        Panicf(
+            "not enough space to append to (%p, %zd, %zd) from (%p, %zd)",
+            into->a, into->len, into->cap,
+            from.a, from.len
+        );
+    }
     memcpy(into->a + into->len, from.a, from.len);
     into->len += from.len;
 }

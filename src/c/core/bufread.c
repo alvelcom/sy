@@ -39,29 +39,29 @@ Bytes ReadTillAnyByte2(Reader r, u8 a, u8 b, Bytes *buf, Error *err) {
 }
 
 Bytes ReadTillAnyByte3(Reader r, u8 a, u8 b, u8 c, Bytes *buf, Error *err) {
-    Bytes tmp = *buf;
+    Bytes out = *buf;
     for (;;) {
         Bytes space = *r.self;
         isize idx = StrIndexByte3(BytesToStr(space), a, b, c);
         if (idx >= 0) {
             Bytes found = SUBSLICE(space, 0, idx);
             *r.self = SHIFT(space, idx);
-            if (tmp.len == 0) {
+            if (out.len == 0) {
                 return found;
             }
 
-            BytesWrite(&tmp, found);
-            *buf = tmp;
-            return tmp;
+            BytesWrite(&out, found);
+            *buf = out;
+            return out;
         }
 
-        BytesWrite(&tmp, space);
-        *r.self = SHIFT(tmp, space.len);
+        BytesWrite(&out, space);
+        *r.self = SHIFT(space, space.len);
 
         *err = ICALL(r, Fetch);
         if (err->tab) {
-            *buf = tmp;
-            return tmp;
+            *buf = out;
+            return out;
         }
     }
 

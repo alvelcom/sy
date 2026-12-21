@@ -255,11 +255,11 @@ static inline T2(Value, Error) parseList(Zone *z, Reader r) {
         char c = ReaderPeekChar(r, &err);
         switch (c) {
         case ',':
-            *r.self = SHIFT(*r.self, 1);
+            READER_ADVANCE(r, 1);
             continue;
 
         case ']':
-            *r.self = SHIFT(*r.self, 1);
+            READER_ADVANCE(r, 1);
             RETURN(arr);
 
         case 0:

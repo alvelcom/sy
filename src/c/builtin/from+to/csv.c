@@ -6,7 +6,6 @@
 
 #include "vm/command.h"
 #include "vm/linebuilder.h"
-#include "vm/sourcereader.h"
 #include "vm/tablebuilder.h"
 #include "vm/type_error.h"
 
@@ -92,6 +91,9 @@ Value colonCSV(Zone *z, CONSUME Value in) {
         if (c == '\r') {
             READER_ADVANCE(r, 1);
             c = ReaderPeekChar(r, &err);
+            if (err.tab) {
+                break;
+            }
             if (c != '\n') {
                 FREE(err);
                 ZFreeAny(out.a);
@@ -144,11 +146,11 @@ static Error __attribute__((noinline)) fromCSVInner(
         Bytes readerSpace = { r.self->a, 0, r.self->len };
 
         switch (ReaderPeekChar(r, &err)) {
-        case 0: 
+        case 0:
             return err;
 
         // a quoted cell, replace all "" with "
-        case '"': 
+        case '"':
             READER_ADVANCE(r, 1);
             for (;;) {
                 cell = ReadTillByte(r, '"', &buf, &err);
@@ -201,20 +203,24 @@ static Error __attribute__((noinline)) fromCSVInner(
         if (unlikely(err.tab)) {
             return err;
         }
-        
+
         char c = ReaderPeekChar(r, &err);
-        switch (c) { 
+        switch (c) {
         case ',':
             READER_ADVANCE(r, 1);
             continue;
 
-        case '\r':
+        case '\r': {
             READER_ADVANCE(r, 1);
-            if ('\n' != ReaderPeekChar(r, &err)) {
-                FREE(err);
+            c = ReaderPeekChar(r, &err);
+            if (c != '\n') {
                 return Errorf("csv", "expected \\n after \\r");
             }
+            if (err.tab) {
+                break;
+            }
             /* fallthrough */
+        }
         case '\n':
             READER_ADVANCE(r, 1);
             TRY(TBRow(tb));
@@ -273,19 +279,9 @@ static Error fromRun(void *self, VM *vm) {
     }
     defer { VRelease(type); }
 
-    struct SourceReader sr;
-    InitSourceReader(&sr, LOCAL(Bytes, 128), &vm->in);
-    defer { FinalizeSourceReader(&sr); }
-    Reader r = MkIface(SourceReader, &sr);
-
-    for (;;) {
-        Error err = fromCSV(vm->zone, type, r, &vm->out);
-        if (err.tab) {
-            return ErrSkip(err, ErrEOF);
-        }
-    }
-
-    return NoError;
+    Reader r = SourceAsTextReader(&vm->in);
+    Error err = fromCSV(vm->zone, type, r, &vm->out);
+    return ErrSkip(err, ErrEOF);
 }
 
 IMPLEMENT_CUSTOM(Cmd, FromCSVCmd, Empty)

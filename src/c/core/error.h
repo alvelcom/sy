@@ -64,7 +64,7 @@ extern const Str _errSyntax;
 extern const Str _errSemantics;
 extern const Str _errTODO;
 
-#define MkStaticError(str) ((Error){ &StaticError, (void *) &(str) })
+#define MkStaticError(str) ((Error){ &StaticError, (void *) (const Str *) &(str) })
 #define ErrEOF         MkStaticError(_errEOF)
 #define ErrEnough      MkStaticError(_errEnough)      // including EPIPE
 #define ErrInterrupted MkStaticError(_errInterrupted) // including EINTR

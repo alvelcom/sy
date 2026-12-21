@@ -3,7 +3,6 @@
 
 #include "vm/command.h"
 #include "vm/linebuilder.h"
-#include "vm/sourcereader.h"
 
 Error fromSingleJSONRunStack(void *, VM *vm, i32 inLen) {
     assert(inLen == 1);
@@ -67,11 +66,7 @@ END_IMPLEMENT
 static Error fromJSON(void *, VM *vm) {
     defer { VMArgsRestore(vm); }
 
-    struct SourceReader sr;
-    InitSourceReader(&sr, LOCAL(Bytes, 128), &vm->in);
-    defer { FinalizeSourceReader(&sr); }
-    Reader r = MkIface(SourceReader, &sr);
-
+    Reader r = SourceAsTextReader(&vm->in);
     for (;;) {
         T2(Value, Error) ret = FastUnJSON(vm->zone, r);
         Error err = ret._2;
