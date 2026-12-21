@@ -185,7 +185,7 @@ Value MkIntRange(Zone *z, i64 begin, i64 end, i64 step) {
     s->len = len;
 
     return (Value){.ref = {
-        .hdr = VTPlainHdr(VIntRange),
+        .hdr = VTSPlainHdr(VIntRange),
         .ptr = (void *)s
     }};
 }

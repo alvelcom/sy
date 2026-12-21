@@ -116,7 +116,7 @@ Value ErrorToValue(VM *vm, CONSUME Error err) {
     if (err.tab == &VMError) {
         struct VMError *body = CAST(err, VMError);
         return (Value){.ref = {
-            .hdr = VTPlainHdr(VError),
+            .hdr = VTSPlainHdr(VError),
             .data = body->msgLen,
             .ptr = (void *)body,
         }};

@@ -33,7 +33,7 @@ static Value mkDir(Zone *z, Str path) {
     memcpy(&s->a[0], path.a, path.len);
 
     Value v = (Value){.ref = {
-        .hdr = VTPlainHdr(VDir),
+        .hdr = VTSPlainHdr(VDir),
         .data = path.len,
         .ptr = s,
     }};

@@ -741,7 +741,7 @@ Value MkXStrFromBytes(Bytes b) {
         .size = b.cap/ValueSize - 1,
     };
     return (Value){.ref={
-        .hdr = VTPlainHdr(VXStr),
+        .hdr = VTSPlainHdr(VXStr),
         .data = b.len - ValueSize,
         .ptr = s,
     }};

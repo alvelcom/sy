@@ -402,6 +402,14 @@ Value vListSliceSet(
         VRelease(newList);
         return PackIface(err);
     }
+    if (!VTabHasIndexTake(VTypeTab(newList))) {
+        VRelease(ref);
+        VRelease(newList);
+        return PackIface(Errorf(
+            "list", "can't assign %q to a list, expected another list",
+            VTypeName(newList)
+        ));
+    }
     i64 begin = vbegin._int.i, end = vend._int.i;
 
     i64 len = ref.list.end - ref.list.begin;

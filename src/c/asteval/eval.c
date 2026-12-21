@@ -2084,10 +2084,7 @@ static Error selUpdate(
 ) {
     i32s preEvaluate = MUST_CAST(sel->base.interp, SelCacheTI)->preEvaluate;
     VMArgsSave(vm, preEvaluate.len);
-    defer {
-        assert(vm->argstack.len == preEvaluate.len);
-        VMArgsRestore(vm);
-    }
+    defer { VMArgsRestore(vm); }
 
     for (i32 i = 0; i < preEvaluate.len; i++) {
         NodeSelector current = IDX(sel->sels, IDX(preEvaluate, i));
@@ -2268,6 +2265,7 @@ static Error selUpdate(
         }
     }
 
+    assert(vm->argstack.len == preEvaluate.len);
     return NoError;
 }
 

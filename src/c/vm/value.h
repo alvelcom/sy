@@ -158,7 +158,8 @@ typedef union {
 } ValueTypeHdr;
 static_assert(sizeof(ValueTypeHdr) == 4);
 
-#define VTPlainHdr(typ)  ((ValueTypeHdr){ .tag = VTRef, .stag = STPlain,  .type = typ })
+#define VTPlainHdr(typ)  ((ValueTypeHdr){ .tag = VTPlain, .type = typ })
+#define VTSPlainHdr(typ) ((ValueTypeHdr){ .tag = VTRef, .stag = STPlain,  .type = typ })
 #define VTNormalHdr(typ) ((ValueTypeHdr){ .tag = VTRef, .stag = STNormal, .type = typ })
 #define VTDTorHdr(typ)   ((ValueTypeHdr){ .tag = VTRef, .stag = STDTor,   .type = typ })
 #define VTCircleHdr(typ) ((ValueTypeHdr){ .tag = VTRef, .stag = STCircle, .type = typ })
