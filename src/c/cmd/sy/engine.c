@@ -539,3 +539,20 @@ T2(Cmd, Error) RuntimeLoadScript(Runtime *r, Str file, SourceErrors *errs) {
     return (T2(Cmd, Error)){ fnMain->cmd };
 }
 
+T2(Cmd, Error) RuntimeLoadTest(Runtime *r, Str file, SourceErrors *errs) {
+    assert(errs->len == 0);
+
+    T2FileError ret = Load(&r->loader, file, file, errs);
+    SourceFile *sf = ret._1;
+    Error err = ret._2;
+    if (err.tab || errs->len > 0) {
+        return (T2(Cmd, Error)){ ._2 = ret._2 };
+    }
+
+    Str name = S("test");
+    CmdName *fnMain = CmdRouterFind(&sf->scope->export, name);
+    if (!fnMain) {
+        return (T2(Cmd, Error)){};
+    }
+    return (T2(Cmd, Error)){ fnMain->cmd };
+}

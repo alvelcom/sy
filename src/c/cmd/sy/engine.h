@@ -72,6 +72,7 @@ Error RuntimeEval(Runtime *r, Str in, SourceErrors *errs);
 Error RuntimeRunCmd(Runtime *r, Cmd cmd, Strs args);
 
 T2(Cmd, Error) RuntimeLoadScript(Runtime *r, Str file, SourceErrors *errs);
+T2(Cmd, Error) RuntimeLoadTest(Runtime *r, Str file, SourceErrors *errs);
 
 SourceFile *LoaderGetBySourcePos(Loader *ld, SourcePos pos);
 void LoaderFormatError(Loader *l, Error err, Writer w);

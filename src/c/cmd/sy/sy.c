@@ -90,7 +90,7 @@ static Error mkPrompt(Str cwd, Writer w) {
         B("\x1b[0m"), // no color
         S(" "),
         B("\x1b[32m") // green
-    )); 
+    ));
 
     // now, print a short path
     Str home = StrCCopy(&a, getenv("HOME"));
@@ -107,7 +107,7 @@ static Error mkPrompt(Str cwd, Writer w) {
 
     Strs components = StrSplitByte(&a, cwd, '/');
     for (i32 i = 0; i < components.len - 1; i++) {
-        Str component = components.a[i]; 
+        Str component = components.a[i];
         if (components.len) {
             isize pos = 0;
             StrNextRune(component, &pos);
@@ -182,7 +182,7 @@ static Error shell(void *self, VM *vm) {
 
     Bytes prompt = {};
     defer { free(prompt.a); }
-    
+
     for (;;) {
         ZStr cwd = VDirRef(runtime->vm.cwd.v);
 
@@ -309,10 +309,17 @@ static Error run(void *self, VM *vm) {
         VMArgsRestore(vm);
         return NoError;
     }
+
+    static const CodeLocation cl = {
+        .func = S("sy run"),
+        .file = S("cmd/sy/sy.c"),
+        .line = __LINE__,
+    };
+    vm->fakePC = MkBuiltinLocation(&cl);
     RETURN_TAILCALL(cmd, Run, vm);
 }
 
-static Str runSummary(void *self) { 
+static Str runSummary(void *self) {
     return S("run a script");
 }
 
@@ -345,6 +352,13 @@ static Error eval(void *self, VM *vm) {
 
     SourceErrors errs = {};
     defer { free(errs.a); }
+
+    static const CodeLocation cl = {
+        .func = S("sy eval"),
+        .file = S("cmd/sy/sy.c"),
+        .line = __LINE__,
+    };
+    vm->fakePC = MkBuiltinLocation(&cl);
     Error err = RuntimeEval(runtime, BytesToStr(code), &errs);
     if (errs.len > 0) {
         printErrors(&runtime->loader, errs);
@@ -352,7 +366,7 @@ static Error eval(void *self, VM *vm) {
     return err;
 }
 
-static Str evalSummary(void *self) { 
+static Str evalSummary(void *self) {
     return S("evaluate a syshell expression");
 }
 
@@ -363,6 +377,156 @@ IMPLEMENT_CUSTOM(Cmd, SyEvalCmd, Runtime)
     .Summary = evalSummary,
 END_IMPLEMENT
 
+/*
+ * test
+ */
+
+typedef struct {
+    i32 total;
+    i32 failed;
+} TestStats;
+
+static void runTests(
+    Runtime *runtime, VM *vm, Cmd tests, Bytes *testname, TestStats *stats
+) {
+    if (!tests.tab) {
+        return;
+    }
+
+    CmdRouter *r = CAST(tests, CmdRouterCmd);
+    if (!r) {
+        stats->total++;
+        VMArgsSave(vm, 0);
+
+        static const CodeLocation cl = {
+            .func = S("sy test"),
+            .file = S("cmd/sy/sy.c"),
+            .line = __LINE__,
+        };
+        vm->fakePC = MkBuiltinLocation(&cl);
+
+        HoldMod holder = {
+            .cmd = tests
+        };
+        if (!vm->stack.a[0].v._bool.b) {
+            tests = MkIface(HoldModCmd, &holder);
+        } else {
+            EPrintf("\ttest %s\n", BytesToStr(*testname));
+        }
+
+        Error err = ICALL(tests, Run, vm);
+        if (err.tab) {
+            stats->failed++;
+            DECL_BUF_WRITER(bufErr, StdErr, 512);
+            LoaderFormatError(&runtime->loader, err, bufErr);
+            FREE(err);
+        }
+        return;
+    }
+
+    isize oldLen = testname->len;
+    for (i32 i = 0; i < r->cmds.len; i++) {
+        if (testname->len > 0) {
+            BytesWrite(testname, B(" "));
+        }
+        BytesWrite(testname, StrToBytes(r->cmds.a[i].name));
+
+        runTests(runtime, vm, r->cmds.a[i].cmd, testname, stats);
+        testname->len = oldLen;
+    }
+}
+
+static Error test(void *self, VM *vm) {
+    Runtime *runtime = self;
+    defer { VMLeave(vm); VMArgsRestore(vm); }
+
+    TestStats overall = {};
+
+    Bytes name = {};
+    defer { free(name.a); }
+
+    for (;;) {
+        Value v = VMArgsPop(vm, 0);
+        if (VType(v) == VEnd) {
+            break;
+        }
+        defer { VRelease(v); }
+
+        monotonic start = NOW();
+
+        SourceErrors errs = {};
+        T2(Cmd, Error) ret = RuntimeLoadTest(
+            runtime, VStrRef(&v), &errs
+        );
+        Cmd cmd = ret._1;
+        Error err = ret._2;
+
+        if (errs.len > 0) {
+            printErrors(&runtime->loader, errs);
+            free(errs.a);
+            return err;
+        }
+        if (err.tab) {
+            return err;
+        }
+        if (!cmd.tab) {
+            continue;
+        }
+
+        if (vm->stack.a[0].v._bool.b) {
+            EPrintf("Running tests from %s\n", VStrRef(&v));
+        }
+
+        TestStats stats = {};
+        runTests(runtime, vm, cmd, &name, &stats);
+        overall.total  += stats.total;
+        overall.failed += stats.failed;
+        Printf(
+            "%.3fs %s\n",
+            (f64)SINCE(start) / (f64)Second, VStrRef(&v)
+        );
+    }
+
+    Printf("%d tests, %d failed\n", overall.total, overall.failed);
+
+    return NoError;
+}
+IMPLEMENT_PROTO(Cmd, syTestCmd, Runtime);
+IMPLEMENT_CUSTOM(Cmd, syTestCmd, Runtime)
+    .selfTI = &RuntimeTI,
+    .Run = test
+END_IMPLEMENT
+
+#define TEST_DESC \
+    "sy test will sequentially run tests in the specified files: each file is first imported, then all subcommands of `fn test` will be executed.\n"
+
+static const OptMapper SyTestOptsTemplate = {
+    .name = S("sy test"),
+    .frame = { 1, 0 },
+    .summary = S("run tests"),
+    .description = MkIface(StrDoc, &S(TEST_DESC)),
+    .longOpts = CONST_SLICE(OptKVs, {
+        .name = S("verbose"),
+        .dst.fmt = S("bool"),
+        .dst.fmtCmd = BOOL_FMT,
+        .dst.varLoc = MkLocalVarLoc(0),
+        .dst.summary = S("more output"),
+        .isBool = true,
+    }),
+    .shortOpts = CONST_SLICE(OptKVs, {
+        .name = S("v"),
+        .dst.fmt = S("bool"),
+        .dst.fmtCmd = BOOL_FMT,
+        .dst.varLoc = MkLocalVarLoc(0),
+        .dst.summary = S("more output"),
+        .isBool = true,
+    }),
+    .chain.elipsis = &(ArgDst){
+        .name = S("files"),
+    },
+    .leaveElipsis = true,
+    .chain.cmd = { },
+};
 
 /*
  * version
@@ -382,7 +546,7 @@ static Error version(void *self, VM *vm) {
     return NoError;
 }
 
-static Str versionSummary(void *self) { 
+static Str versionSummary(void *self) {
     return S("show syshell version and copyright");
 }
 
@@ -403,7 +567,7 @@ static Error help(void *self, VM *vm) {
     return SinkPutDoc(&vm->out, (Doc){ CmdRouterCmd.Doc, router });
 }
 
-static Str helpSummary(void *self) { 
+static Str helpSummary(void *self) {
     return S("show this help");
 }
 
@@ -439,6 +603,9 @@ Cmd NewSy(Arena *a, Runtime *r) {
     ARENA_NEW(a, OptMapper, shellOpts) SyShellOptsTemplate;
     shellOpts->chain.cmd = MkIface(syShellCmd, r);
 
+    ARENA_NEW(a, OptMapper, testOpts) SyTestOptsTemplate;
+    testOpts->chain.cmd = MkIface(syTestCmd, r);
+
     CmdName commands[] = {
         { S("run"),       MkIface(SyRunCmd,  r) },
         { S("shell"),     MkIface(OptMapperCmd, shellOpts) },
@@ -446,6 +613,7 @@ Cmd NewSy(Arena *a, Runtime *r) {
         { S("eval"),      MkIface(SyEvalCmd, r) },
         { S("-c"),        MkIface(SyEvalCmd, r), .skip = true },
         { S("--command"), MkIface(SyEvalCmd, r), .skip = true },
+        { S("test"),      MkIface(OptMapperCmd, testOpts) },
         { S("version"),   MkIface(SyVersionCmd, r) },
         { S("--version"), MkIface(SyVersionCmd, r), .skip = true },
         { S("-v"),        MkIface(SyVersionCmd, r), .skip = true },

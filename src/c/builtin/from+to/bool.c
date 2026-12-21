@@ -75,3 +75,8 @@ END_IMPLEMENT
 IMPLEMENT_CUSTOM(Cmd, ToSingleBoolCmd, Empty)
     .RunStack = toRunStack,
 END_IMPLEMENT
+
+IMPLEMENT_CUSTOM(FmtCmd, BoolFmtCmd, Empty)
+    .From = fromRunStack,
+    .To = toRunStack,
+END_IMPLEMENT
