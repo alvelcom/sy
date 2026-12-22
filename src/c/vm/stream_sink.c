@@ -89,6 +89,8 @@ void SinkDiscard(Sink *sink) {
 }
 
 Error SinkPut(Sink *sink, CONSUME Value v) {
+    VSEEN(v, CODE_LOCATION);
+
     if (sink->imp.tab == &EmptySinkImp) {
         VRelease(v);
         return NoError;
@@ -124,6 +126,8 @@ Error SinkPut(Sink *sink, CONSUME Value v) {
 }
 
 Error SinkPutBatch(Sink *sink, CONSUME Value batch) {
+    VSEEN(batch, CODE_LOCATION);
+
     if (sink->imp.tab == &EmptySinkImp || VLen(batch) == 0) {
         VRelease(batch);
         return NoError;
@@ -221,8 +225,8 @@ bool SinkCanPutReader(Sink *sink) {
     return sink->imp.tab->PutReader != NULL;
 }
 
-Error SinkPutReader(Sink *sink, DirectReader r, Freer f) {
-    return ICALL(sink->imp, PutReader, r, f);
+Error SinkPutReader(Sink *sink, DirectReader r, ARC *arc) {
+    return ICALL(sink->imp, PutReader, r, arc);
 }
 
 void SinkSaveState(Sink *sink, Sink *storage) {

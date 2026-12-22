@@ -343,22 +343,21 @@ static T2(int, Error) getSinkFD(
     APPEND_LOCAL(*cleanBefore, MkFDCloserJob(fds[1]));
     if (SinkCanPutReader(s)) {
         const i32 size = 4096;
-        char *space = aligned_alloc(size, size);
         struct {
-            Freer2 f;
+            ARC1 arc;
             struct LockedLineReader r;
-        } *group = NEW(*group);
+            char space[];
+        } *group = aligned_alloc(alignof(typeof(*group)), size);
         group->r = (struct LockedLineReader){
             .r = MkFDReader(fds[0]),
-            .buf = (Bytes){ space, 0, size },
+            .buf = SLICE_FROM_FAM(Bytes, group, space, size),
         };
-        group->f[0] = MkFDCloser(fds[0]);
-        group->f[1] = MkIface(MallocFreer, (void *)space);
+        group->arc = MkARC(true, 1, MkFDCloser(fds[0]));
 
         Error err = SinkPutReader(
             s,
             MkIface(LockedLineReader, &group->r),
-            MkIface(MallocFreer2, &group->f[0])
+            &group->arc.arc
         );
         return (T2(int, Error)){ fds[1], err };
     }

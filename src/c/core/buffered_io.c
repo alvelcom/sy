@@ -64,13 +64,7 @@ static Error lockedRead(void *self, Bytes *buf, monotonic deadline) {
     defer { NSyncMuUnlock(&r->mutex); }
 
     if (buf == NULL) {
-        if (r->buf.len > 0) {
-            return NoError;
-        }
-        Bytes single = { r->buf.a, 0, 1 };
-        Error err = ICALL(r->r, Read, &single, deadline);
-        r->buf.len = single.len;
-        return err;
+        return r->buf.len > 0 || !r->eof ? NoError : ErrEOF;
     }
 
     if (r->buf.len > 0) {
@@ -88,7 +82,13 @@ static Error lockedRead(void *self, Bytes *buf, monotonic deadline) {
     }
 
     isize lastLen = buf->len;
-    TRY(ICALL(r->r, Read, buf, deadline));
+    Error err = ICALL(r->r, Read, buf, deadline);
+    if (err.tab) {
+        if (ErrEq(err, ErrEOF)) {
+            r->eof = true;
+        }
+        return err;
+    }
 
     // copy partial line to the buffer
     isize newline = 1 + StrLastIndexByte(SHIFT(BytesToStr(*buf), lastLen), '\n');

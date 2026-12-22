@@ -21,6 +21,8 @@ END_TYPE_INFO_FIELDS
 static void srcSetEmpty(Source *src) {
     MSet(&src->current, (Value){ .type = VEnd });
     src->textSeen = 0;
+    ARCFree(src->currentARC);
+    src->currentARC = NULL;
 }
 
 void InitSource(Source *src) {
@@ -32,6 +34,7 @@ void InitSource(Source *src) {
 void FinalizeSource(Source *src) {
     MClean(&src->current);
     free(src->buf.a);
+    ARCFree(src->currentARC);
 }
 
 Source SourceSaveState(Source *src) {
@@ -95,20 +98,20 @@ END_IMPLEMENT
 
 static Error srcFetch(Source *src) {
     Value out;
-    if (src->imp.tab->NextBatch == NULL) {
-        out = ICALL(src->imp, Next);
-    } else for (;;) {
-        T2(Value, bool) batch = ICALL(src->imp, NextBatch);
-        if (!batch._2) {
-            out = batch._1;
+    ARC *arc = NULL;
+    for (;;) {
+        StreamItem batch = ICALL(src->imp, Next);
+        if (batch.value.tag == VTIface || batch.isBatch == 0) {
+            out = batch.value;
+            arc = batch.arc;
             break;
         }
-        isize len = VLen(batch._1);
+        isize len = VLen(batch.value);
         if (len <= 0) {
-            VRelease(batch._1);
+            VRelease(batch.value);
             continue;
         }
-        MSet(&src->current, batch._1);
+        MSet(&src->current, batch.value);
         src->batchPos = 0;
         src->batchLen = len;
         src->textSeen = 0;
@@ -118,6 +121,8 @@ static Error srcFetch(Source *src) {
     TRY(AS(out, Error));
     if (out.tag == VTIface) {
         assert(IS(out, DirectReader));
+        assert(src->currentARC == NULL);
+        src->currentARC = arc;
     }
     MSet(&src->current, out);
     src->textSeen = 0;

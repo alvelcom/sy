@@ -397,6 +397,14 @@ DEFINE_SLICE(charPtr, charPtrs);
 #define SLICE_FROM_ARRAY(slice, array) ((slice){ array, ARRAY_LEN(array), 0 })
 #define BYTES_FROM_ARRAY(array) ((Bytes){ (void *)(array), sizeof(array[0]) * ARRAY_LEN(array) })
 
+#define SLICE_FROM_FAM(type, ptr, field, sizeInBytes)           \
+    ((type){                                                    \
+        .a = (ptr)->field,                                      \
+        .len = 0,                                               \
+        .cap = ((sizeInBytes) - offsetof(typeof(*(ptr)), field))\
+             / sizeof(SliceItem_##type)                         \
+    })
+
 #define SLICE(type, ...) ((type){                             \
     .len = sizeof((SliceItem_##type[]){ __VA_ARGS__ }) \
          / sizeof(SliceItem_##type),                          \

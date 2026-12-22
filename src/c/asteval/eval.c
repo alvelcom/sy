@@ -677,94 +677,16 @@ static Error for2Iterate(void *self, CONSUME Value key, CONSUME Value value) {
     return err;
 }
 
-static bool unborrowVars(void *arg, Node decl) {
-    if (decl.type != NVar) {
-        return true;
-    }
-    VM *vm = arg;
-
-    VarRef varRef = FollowVarLoc(vm, decl.var->base.interp);
-    if (varRef.mu) {
-        NSyncMuRLock(varRef.mu);
-    }
-    Value varValue = varRef.mem->v;
-    if (varValue.borrow) {
-        varRef.mem->v = VReference(varValue);
-    }
-    if (varRef.mu) {
-        NSyncMuRUnlock(varRef.mu);
-    }
-    return true;
-}
-
-static Error for1IterateBatch(struct forIterator *it, CONSUME Value batch) {
-    NodeExpr declIndex, declValue;
-    if (it->f->vars[1].type == NNull) {
-        declIndex = (NodeExpr){};
-        declValue = it->f->vars[0];
-    } else {
-        declIndex = it->f->vars[0];
-        declValue = it->f->vars[1];
-    }
-
-    defer {
-        NodeWalk(declValue._node, unborrowVars, it->vm);
-        VRelease(batch);
-    }
-
-    isize len = VLen(batch);
-    for (isize i = 0; i < len; i++) {
-        i64 iteration = it->iteration++;
-        Error err = {};
-        if (declIndex.type != NNull) {
-            err = match(it->vm, declIndex, MkInt(iteration));
-            if (err.tab) {
-                return err;
-            }
-        }
-
-        Value cur = VIndexTake(batch, i);
-        if (it->emptyChain) {
-            err = matchBorrow(it->vm, declValue, VBorrow(cur));
-        } else {
-            err = matchBorrow(it->vm, declValue, cur);
-            cur = MkNull;
-        }
-        if (err.tab) {
-            return err;
-        }
-
-        err = forChain(it->vm, it->f->chain, cur);
-        if (err.tab == &VMBreakError) {
-            intptr_t level = (intptr_t)err.self;
-            return level ? MkBreak(level - 1) : ErrStop;
-        }
-        if (err.tab == &VMContinueError) {
-            intptr_t level = (intptr_t)err.self;
-            if (level == 0) {
-                continue;
-            }
-            return MkContinue(level - 1);
-        }
-        if (err.tab) {
-            return err;
-        }
-    }
-
-    return NoError;
-}
-
 static Error forOverSource(VM *vm, NodeFor *f) {
     if (!vm->inEnabled) {
         return NoError;
     }
     vm->inEnabled = false;
     Source src = vm->in;
-    vm->in = (Source){
-        .imp = MkIface(EmptySrcImp, (Empty *)NULL),
-    };
+    vm->in = (Source){};
+    InitSource(&vm->in);
     defer {
-        free(vm->in.buf.a);
+        FinalizeSource(&vm->in);
         vm->in = src;
         vm->inEnabled = true;
     };
@@ -777,29 +699,18 @@ static Error forOverSource(VM *vm, NodeFor *f) {
         .emptyChain = isEmptyChain(f->chain),
     };
     for (;;) {
-        T2(Value, bool) ret = SourceNextBatch(vm->zone, &src);
+        Value v = SourceNext(vm->zone, &src);
+        Error err = AS(v, Error);
+        if (err.tab && ErrEq(err, ErrEOF)) {
+            break;
+        }
+        if (err.tab) {
+            return err;
+        }
 
-        if (ret._2) {
-            // handle batch
-            Error err = for1IterateBatch(&it, ret._1);
-            if (err.tab) {
-                return ErrSkip(err, ErrStop);
-            }
-        } else {
-            // handle individuals
-            Value v = ret._1;
-            Error err = AS(v, Error);
-            if (err.tab && ErrEq(err, ErrEOF)) {
-                break;
-            }
-            if (err.tab) {
-                return err;
-            }
-
-            err = for1Iterate(&it, v);
-            if (err.tab) {
-                return ErrSkip(err, ErrStop);
-            }
+        err = for1Iterate(&it, v);
+        if (err.tab) {
+            return ErrSkip(err, ErrStop);
         }
     }
     return NoError;
@@ -958,7 +869,6 @@ struct PipeARCs {
 };
 
 static struct PipeARCs mkPipe() {
-    const u32 pipeSize = 4096 / sizeof(PipeItem);
     struct {
         Freer onFullClose;
         ARC1  readerARC;
@@ -966,11 +876,12 @@ static struct PipeARCs mkPipe() {
         Pipe  pipe;
     } *p = NEW(*p);
 
-    void *ring = aligned_alloc(4096, 4096);
-    p->onFullClose = MkIface(MallocFreer, ring);
+    const u32 pipeSize = 4096 / sizeof(StreamItem);
+    StreamItems ring = MAKE_SLICE(StreamItems, 0, pipeSize);
+    p->onFullClose = MkIface(MallocFreer, (void *)ring.a);
 
     p->pipe = InitPipe(
-        pipeSize, ring, MkIface(MallocFreer1, &p->onFullClose)
+        pipeSize, ring.a, MkIface(MallocFreer1, &p->onFullClose)
     );
     Pipe *pipe = &p->pipe;
 

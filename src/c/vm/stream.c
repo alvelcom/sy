@@ -10,11 +10,38 @@
 TYPE_INFO_IFACE(SinkImp);
 TYPE_INFO_IFACE(SrcImp);
 
+Error streamItemFormat(void *ptr, struct Format fmt, Writer w) {
+    StreamItem *item = ptr;
+
+    DirectReader dr = AS(item->value, DirectReader);
+    if (dr.tab) {
+        return FPrintf(
+            w, "{%v, .arc=%v}", dr, MkIface(ARCTI, item->arc)
+        );
+    } else {
+        return FPrintf(
+            w, "{%v, .isBatch = %d}",
+            MkIface(ValueFormatter, &item->value), item->isBatch
+        );
+    }
+}
+
+void FreeStreamItem(StreamItem item) {
+    DirectReader br = AS(item.value, DirectReader);
+    if (br.tab) {
+        ARCFree(item.arc);
+    } else {
+        VRelease(item.value);
+    }
+}
+
+TYPE_INFO(StreamItem, .Format = streamItemFormat);
+
 /*
  * Pipe
  */
 
-Pipe InitPipe(u32 size, PipeItem ring[size], Freer onFullClose) {
+Pipe InitPipe(u32 size, StreamItem ring[size], Freer onFullClose) {
     assert(size > 0);
     assert(__builtin_popcount(size) == 1); // make sure size is a power of 2
 
@@ -25,23 +52,14 @@ Pipe InitPipe(u32 size, PipeItem ring[size], Freer onFullClose) {
     };
 }
 
-static void freePipeItem(PipeItem item) {
-    DirectReader br = AS(item.v, DirectReader);
-    if (br.tab) {
-        FREE(item.freer);
-    } else {
-        VRelease(item.v);
-    }
-}
-
-static Error push(Pipe *pipe, PipeItem item) {
+static Error push(Pipe *pipe, StreamItem item) {
     NSyncMuLock(&pipe->lock);
     defer { NSyncMuUnlock(&pipe->lock); }
 
     u32 w;
     for (u32 i = 0; ; i++) {
         if (pipe->readClosed) {
-            freePipeItem(item);
+            FreeStreamItem(item);
             return ErrEnough;
         }
 
@@ -52,7 +70,7 @@ static Error push(Pipe *pipe, PipeItem item) {
         }
 
         if (IsThreadCanceled()) {
-            freePipeItem(item);
+            FreeStreamItem(item);
             return ErrInterrupted;
         }
 
@@ -72,98 +90,18 @@ static Error push(Pipe *pipe, PipeItem item) {
 }
 
 static Error pipePutValue(void *self, CONSUME Value v) {
-    VSEEN(v, CODE_LOCATION);
-    return push(self, (PipeItem){ .v = v, .isBatch = false });
+    return push(self, (StreamItem){ .value = v, .isBatch = 0 });
 }
 
-static Error pipePutReader(void *self, DirectReader r, Freer f) {
-    return push(self, (PipeItem){ .v = PackIface(r), .freer = f });
+static Error pipePutReader(void *self, DirectReader r, ARC *arc) {
+    return push(self, (StreamItem){ .value = PackIface(r), .arc = arc });
 }
 
 static Error pipePutBatch(void *self, CONSUME Value v) {
-    VSEEN(v, CODE_LOCATION);
-    return push(self, (PipeItem){ .v = v, .isBatch = true });
+    return push(self, (StreamItem){ .value = v, .isBatch = true });
 }
 
-static Value next(void *self) {
-    Pipe *pipe = self;
-    assert(pipe);
-
-    NSyncMuLock(&pipe->lock);
-
-    u32 r;
-    for (u32 i = 0; ; i++) {
-        if (IsThreadCanceled()) {
-            NSyncMuUnlock(&pipe->lock);
-            return PackIface(ErrInterrupted);
-        }
-
-        r     = Atomic(load_n, Relaxed, &pipe->r);
-        u32 w = Atomic(load_n, Acquire, &pipe->w);
-        if (w != r) {
-            break;
-        }
-
-        if (i < 64) {
-            AtomicYield();
-            continue;
-        }
-
-        if (pipe->writeClosed) {
-            NSyncMuUnlock(&pipe->lock);
-            return PackIface(ErrEOF);
-        }
-
-        NSyncCVWait(&pipe->canRead, &pipe->lock, ThreadStopNote());
-    }
-
-    bool repeat = false;
-    u32 idx = r % pipe->n;
-    PipeItem item = pipe->ring[idx];
-    DirectReader dr = AS(item.v, DirectReader);
-    if (dr.tab) {
-        Error err = ICALL(dr, Read, NULL, 0);
-        if (!err.tab) {
-            NSyncMuUnlock(&pipe->lock);
-            return PackIface(dr);
-        }
-        if (!ErrEq(err, ErrEOF)) {
-            NSyncMuUnlock(&pipe->lock);
-            return PackIface(err);
-        }
-
-        FREE(err);
-        FREE(item.freer);
-        repeat = true;
-    } else if (item.isBatch) {
-        i64 len = VLen(item.v);
-        if (len) {
-            Value row = VIndexTake(item.v, 0);
-            Value rest = VSubSlice(item.v, 1, len);
-            Error err = AS(rest, Error);
-            if (unlikely(err.tab)) {
-                Panicf("can't take a bite from a batch: %w", err);
-            }
-            pipe->ring[idx].v = rest;
-            NSyncMuUnlock(&pipe->lock);
-            return row;
-        }
-        VRelease(item.v);
-        repeat = true;
-    }
-
-    pipe->ring[idx] = (PipeItem){};
-    Atomic(store_n, Release, &pipe->r, r + 1);
-    NSyncMuUnlock(&pipe->lock);
-    NSyncCVBroadcast(&pipe->canWrite);
-
-    if (repeat) {
-        return next(self);
-    }
-    return item.v;
-}
-
-static T2(Value, bool) nextBatch(void *self) {
+static StreamItem next(void *self) {
     Pipe *pipe = self;
     assert(pipe);
 
@@ -173,7 +111,7 @@ static T2(Value, bool) nextBatch(void *self) {
     for (u32 i = 0; ; i++) {
         if (IsThreadCanceled()) {
             NSyncMuUnlock(&pipe->lock);
-            return (T2(Value, bool)){ PackIface(ErrInterrupted) };
+            return (StreamItem){ PackIface(ErrInterrupted) };
         }
 
         r = Atomic(load_n, Relaxed, &pipe->r);
@@ -189,7 +127,7 @@ static T2(Value, bool) nextBatch(void *self) {
 
         if (pipe->writeClosed) {
             NSyncMuUnlock(&pipe->lock);
-            return (T2(Value, bool)){ PackIface(ErrEOF), false };
+            return (StreamItem){ PackIface(ErrEOF) };
         }
 
         NSyncCVWait(&pipe->canRead, &pipe->lock, ThreadStopNote());
@@ -197,34 +135,37 @@ static T2(Value, bool) nextBatch(void *self) {
 
     bool repeat = false;
     u32 idx = r % pipe->n;
-    PipeItem item = pipe->ring[idx];
-    DirectReader dr = AS(item.v, DirectReader);
+    StreamItem item = pipe->ring[idx];
+    DirectReader dr = AS(item.value, DirectReader);
     if (dr.tab) {
         Error err = ICALL(dr, Read, NULL, 0);
         if (!err.tab) {
+            // DirectReader is good, return it
+            item.arc = ARCClone(item.arc);
             NSyncMuUnlock(&pipe->lock);
-            return (T2(Value, bool)){ PackIface(dr), false };
+            return item;
         }
         if (!ErrEq(err, ErrEOF)) {
-            NSyncMuUnlock(&pipe->lock);
-            return (T2(Value, bool)){ PackIface(err), false };
+            FreeStreamItem(item);
+            item = (StreamItem){ PackIface(err) };
+        } else {
+            // err is ErrEOF, continue to the next item
+            FREE(err);
+            FreeStreamItem(item);
+            item = (StreamItem){};
+            repeat = true;
         }
-
-        FREE(err);
-        FREE(item.freer);
-        repeat = true;
     }
 
-    pipe->ring[idx] = (PipeItem){};
+    pipe->ring[idx] = (StreamItem){};
     Atomic(store_n, Release, &pipe->r, r + 1);
     NSyncMuUnlock(&pipe->lock);
     NSyncCVBroadcast(&pipe->canWrite);
 
     if (repeat) {
-        return nextBatch(self);
+        MUST_TAIL return next(self);
     }
-
-    return (T2(Value, bool)){ item.v, item.isBatch };
+    return item;
 }
 
 static void pipeFree(void *self) {
@@ -273,8 +214,8 @@ static void pipeReadClose(void *self) {
 
         for (u32 i = pipe->r; i != pipe->w; i++) {
             u32 idx = i % pipe->n;
-            freePipeItem(pipe->ring[idx]);
-            pipe->ring[idx] = (PipeItem){};
+            FreeStreamItem(pipe->ring[idx]);
+            pipe->ring[idx] = (StreamItem){};
         }
     }
     NSyncCVBroadcast(&pipe->canWrite);
@@ -285,22 +226,8 @@ static void pipeReadClose(void *self) {
     }
 }
 
-Error pipeItemFormat(void *ptr, struct Format fmt, Writer w) {
-    PipeItem *item = ptr;
-
-    DirectReader dr = AS(item->v, DirectReader);
-    if (dr.tab) {
-        return FPrintf(w, "{%v, .freer = %v}", dr, item->freer);
-    } else {
-        return FPrintf(w, "{%v, .isBatch = %d}",
-            MkIface(ValueFormatter, &item->v), item->isBatch);
-    }
-}
-
-TYPE_INFO(PipeItem, .Format = pipeItemFormat);
-
 TYPE_INFO_FIELDS(Pipe)
-    TIFIELD(Pipe, ring,   &PipeItemTI, .deref=true, .array=true, .arraySizeU32=offsetof(Pipe, n)),
+    TIFIELD(Pipe, ring,   &StreamItemTI, .deref=true, .array=true, .arraySizeU32=offsetof(Pipe, n)),
     TIFIELD(Pipe, n, &u32TI),
     TIFIELD(Pipe, r, &u32TI),
     TIFIELD(Pipe, w, &u32TI),
@@ -311,7 +238,6 @@ END_TYPE_INFO_FIELDS
 
 IMPLEMENT(SrcImp, Pipe)
     .Next = next,
-    .NextBatch = nextBatch,
 END_IMPLEMENT
 
 IMPLEMENT(SinkImp, Pipe)
@@ -350,13 +276,13 @@ END_IMPLEMENT
  * DirectReader-based source
  */
 
-static Value readerNext(void *self) {
+static StreamItem readerNext(void *self) {
     DirectReader *dr = self;
     Error err = ICALL(*dr, Read, NULL, 0);
     if (err.tab) {
-        return PackIface(err);
+        return (StreamItem){ PackIface(err) };
     }
-    return PackIface(*dr);
+    return (StreamItem){ PackIface(*dr) };
 }
 
 IMPLEMENT(SrcImp, DirectReader)
@@ -372,8 +298,6 @@ static Error boxPut(void *self, CONSUME Value v) {
     NSyncMuLock(&box->lock);
     defer { NSyncMuUnlock(&box->lock); }
 
-    VSEEN(v, CODE_LOCATION);
-
     if (box->used) {
         VRelease(v);
         box->overflow = true;
@@ -385,10 +309,11 @@ static Error boxPut(void *self, CONSUME Value v) {
 }
 
 Value BoxFinalize(Box *box) {
-    if (!box->used && VZero(box->m.v)) {
+    if (!box->used) {
         return PackIface(ErrEOF);
     }
     if (box->overflow) {
+        MClean(&box->m);
         return PackIface(ErrEnough);
     }
     return MTake(&box->m);
@@ -413,8 +338,6 @@ static Error capturePut(void *self, CONSUME Value v) {
     NSyncMuLock(&c->lock);
     defer { NSyncMuUnlock(&c->lock); }
 
-    VSEEN(v, CODE_LOCATION);
-
     if (c->closed) {
         VRelease(v);
         return ErrEOF;
@@ -428,8 +351,6 @@ static Error capturePutBatch(void *self, CONSUME Value batch) {
     Capture *c = self;
     NSyncMuLock(&c->lock);
     defer { NSyncMuUnlock(&c->lock); }
-
-    VSEEN(batch, CODE_LOCATION);
 
     if (c->closed) {
         VRelease(batch);
@@ -471,11 +392,15 @@ END_IMPLEMENT
 /*
  * Empty source and sink
  */
-static Value emptyNext(void *self) {
-    return PackIface(ErrEOF);
+static StreamItem emptyNext(void *self) {
+    return (StreamItem){ PackIface(ErrEOF) };
 }
 static Error emptyPut(void *self, CONSUME Value v) {
     VRelease(v);
+    return NoError;
+}
+static Error emptyPutReader(void *self, DirectReader dr, ARC *arc) {
+    ARCFree(arc);
     return NoError;
 }
 
@@ -485,4 +410,5 @@ END_IMPLEMENT
 IMPLEMENT(SinkImp, Empty)
     .Put      = emptyPut,
     .PutBatch = emptyPut,
+    .PutReader = emptyPutReader,
 END_IMPLEMENT

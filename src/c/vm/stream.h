@@ -9,28 +9,44 @@
 
 #include "vm/value.h"
 
+// StreamItem can be in 4 possible configurations
+// - if value contains DirectReader, then *arc is valid
+// - if value contains Error, then the rest should be zero
+// - otherwise:
+//   - if isBatch = 0, then value contains a normal value
+//   - if isBatch = 1, then value contains a batch
+//
+// StreamItem with Error inside should only be used for function
+// returns.
+typedef struct {
+    Value value;
+    union {
+        usize isBatch;
+        ARC  *arc;
+    };
+} StreamItem;
+TYPE_INFO_PROTO(StreamItem);
+DEFINE_SLICE(StreamItem, StreamItems);
+void FreeStreamItem(StreamItem item);
+
 /*
  * Source
  */
-INTERFACE(SrcImp)
-    /* required */
-    Value (*Next)(void *self);
 
-    /* optional */
-    T2(Value, bool) (*NextBatch)(void *self); // optional
+INTERFACE(SrcImp)
+    StreamItem (*Next)(void *self);
 END_INTERFACE
 
 typedef struct {
-    /* public */
     Bytes  out; // part of the Reader interface
     SrcImp imp;
     ARC   *arc;
 
-    /* private */
     Bytes buf;
     MemValue current;
     i32   batchPos, batchLen;
     isize textSeen;
+    ARC  *currentARC;
 } Source;
 
 TYPE_INFO_PROTO(Source);
@@ -57,7 +73,7 @@ INTERFACE(SinkImp)
 
     /* optional */
     Error (*PutBatch )(void *self, CONSUME Value batch);
-    Error (*PutReader)(void *self, DirectReader r, Freer f);
+    Error (*PutReader)(void *self, DirectReader r, ARC *f);
 END_INTERFACE
 
 typedef struct {
@@ -74,7 +90,7 @@ Error SinkFlushln  (Sink *sink); // same but add \n at the end if it wasn't here
 void  SinkDiscard  (Sink *sink); // discard all pending stuff
 Error SinkPut      (Sink *sink, CONSUME Value v);
 Error SinkPutBatch (Sink *sink, CONSUME Value batch);
-Error SinkPutReader(Sink *sink, CONSUME DirectReader r, Freer f);
+Error SinkPutReader(Sink *sink, CONSUME DirectReader r, ARC *arc);
 Error SinkPutDoc   (Sink *sink, Doc doc);
 bool  SinkCanPutReader(Sink *sink);
 void  SinkClose    (Sink *sink);
@@ -93,19 +109,11 @@ IMPLEMENT_PROTO(SinkImp, DirectWriterSinkImp, DirectWriter);
 /*
  * Value Pipe
  */
-typedef struct ALIGN16 {
-    // private
-    Value v;
-    union {
-        Freer freer;     // if v is a DirectReader
-        struct { usize zero; bool isBatch; };
-    };
-} PipeItem;
 
 // Pipe is a multiple producer—single consumer ring buffer for bytes and values
 typedef struct {
     // private
-    PipeItem *ring;
+    StreamItem *ring;
     u32 n;
 
     NSyncMu lock;
@@ -120,7 +128,7 @@ typedef struct {
     Freer onFullClose;
 } Pipe;
 
-Pipe InitPipe(u32 size, PipeItem ring[size], Freer onFullClose);
+Pipe InitPipe(u32 size, StreamItem ring[size], Freer onFullClose);
 
 IMPLEMENT_PROTO(SrcImp,  PipeSrcImp,      Pipe);
 IMPLEMENT_PROTO(SinkImp, PipeSinkImp,     Pipe);

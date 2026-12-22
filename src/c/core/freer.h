@@ -36,7 +36,7 @@ ARC *NewARC(Freer f);
 #define MkARC(malloced, numFreers, ...) \
     ((ARC ## numFreers){{1, malloced, numFreers}, ##__VA_ARGS__})
 
-extern const TypeInfo ARCTI;
+TYPE_INFO_PROTO(ARC);
 IMPLEMENT_PROTO(Freer, ARCFreer, ARC);
 
 static inline ARC *ARCClone(ARC *arc) {

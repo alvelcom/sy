@@ -18,6 +18,7 @@ IMPLEMENT_PROTO(Reader, BufferedReader, struct BufferedReader);
 
 struct LockedLineReader {
     Bytes buf;
+    bool  eof;
     DirectReader r;
     NSyncMu mutex;
 };
