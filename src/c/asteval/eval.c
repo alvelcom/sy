@@ -22,6 +22,7 @@
 #include "richtext/doc.h"
 #include "vm/type_accessors_proto.h"
 #include "vm/type_error.h"
+#include "vm/type_fd_proto.h"
 #include "vm/vtype_ops.h"
 
 static Value expression(VM *vm, NodeExpr expr);
@@ -863,12 +864,15 @@ void *pipeThread(void *voidArg) {
 }
 
 struct PipeARCs {
-    Pipe *pipe;
-    ARC  *readClose;
-    ARC  *writeClose;
+    SrcImp  read;
+    SinkImp write;
+    ARC    *readClose;
+    ARC    *writeClose;
+    // or
+    Error  err;
 };
 
-static struct PipeARCs mkPipe() {
+static struct PipeARCs mkValuePipe() {
     struct {
         Freer onFullClose;
         ARC1  readerARC;
@@ -889,16 +893,51 @@ static struct PipeARCs mkPipe() {
     p->writerARC = MkARC(false, 1, MkIface(PipeWriteCloser, pipe));
 
     return (struct PipeARCs){
-        .pipe       = pipe,
+        .read       = MkIface(PipeSrcImp,  pipe),
+        .write      = MkIface(PipeSinkImp, pipe),
         .readClose  = &p->readerARC.arc,
         .writeClose = &p->writerARC.arc,
     };
 }
 
-static Error pipe_(VM *vm, NodeBinCmd *cmd) {
-    struct PipeARCs pipe = mkPipe();
+static struct PipeARCs mkOSPipe(Zone *z) {
+    int fds[2];
+    if (pipe2(fds, O_CLOEXEC)) {
+        return (struct PipeARCs){
+            .err = Errorf("pipe", "can't create a pipe: %w", LastErrNo())
+        };
+    }
+    Value reader = MkVFD(z, fds[0], false);
+    Value writer = MkVFD(z, fds[1], true);
 
+    T3(SrcImp, ARCPtr, Error)  src  = VTypeTab(reader)->AsSource(reader);
+    T3(SinkImp, ARCPtr, Error) sink = VTypeTab(writer)->AsSink(writer);
+    if (src._3.tab || sink._3.tab) {
+        ARCFree(sink._2);
+        ARCFree(src._2);
+        return (struct PipeARCs){ .err = ErrJoin(src._3, sink._3) };
+    }
+
+    return (struct PipeARCs){
+        .read = src._1,
+        .write = sink._1,
+        .readClose = src._2,
+        .writeClose = sink._2,
+    };
+}
+
+static Error pipe_(VM *vm, NodeBinCmd *cmd) {
     PipeRunner *pr = MUST_CAST(cmd->base.interp, PipeRunnerTI);
+
+    struct PipeARCs pipe;
+    if (pr->useOSPipe) {
+        pipe = mkOSPipe(vm->zone);
+    } else {
+        pipe = mkValuePipe();
+    }
+    if (pipe.err.tab) {
+        return enrich(vm, cmd->base.range, pipe.err);
+    }
 
     struct pipeThreadArg arg = {
         .vm = {},
@@ -927,11 +966,11 @@ static Error pipe_(VM *vm, NodeBinCmd *cmd) {
     }
 
     Source savedIn = SourceSaveState(&vm->in);
-    vm->in.imp = MkIface(PipeSrcImp, pipe.pipe);
+    vm->in.imp = pipe.read;
     vm->in.arc = pipe.readClose;
     vm->inEnabled = true;
 
-    arg.vm.out.imp = MkIface(PipeSinkImp, pipe.pipe);
+    arg.vm.out.imp = pipe.write;
     arg.vm.out.arc = pipe.writeClose;
 
     arg.vm.err.imp = vm->err.imp;
@@ -2522,3 +2561,4 @@ END_IMPLEMENT
 IMPLEMENT(Cmd, FailsMod)
     .Run = failsModCmd,
 END_IMPLEMENT
+

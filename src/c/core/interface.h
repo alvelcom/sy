@@ -258,3 +258,5 @@ typedef TypeInfo TITab;
 extern const TypeInfo TITI;
 
 #define TYPE_INFO_PROTO(type) IMPLEMENT_PROTO(TI, type ## TI, type)
+
+#define IfaceEq(a, b) ((a).tab == (b).tab && (a).self == (b).self)

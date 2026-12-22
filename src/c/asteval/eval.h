@@ -88,6 +88,8 @@ IMPLEMENT_PROTO(Cmd, FailsModCmd, FailsMod);
 typedef struct {
     i32s copyStack; // 1. allocate stack and copy this heap frames
     NodeCmd body;   // 2. run body
+
+    bool useOSPipe;
 } PipeRunner;
 TYPE_INFO_PROTO(PipeRunner);
 

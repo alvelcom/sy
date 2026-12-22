@@ -1239,6 +1239,14 @@ static bool pass2Visiter(void *arg, Node n, Nodes stack);
 static Error cmdRouterAdd(Arena *a, Scope *s, CmdRouter *router, FuncDef *sf);
 static PipeRunner *mkPipeRunner(struct pass *ctx, PipeInstance *sp);
 
+static bool cmdIsSystem(struct pass *ctx, NodeCmd cmd) {
+    CmdRunner *runner = CAST(cmd.base->interp, CmdRunnerTI);
+    if (runner == NULL) {
+        return false;
+    }
+    return IfaceEq(runner->cmd, CmdSystem);
+}
+
 static PipeRunner *mkPipeRunner(struct pass *ctx, PipeInstance *sp) {
     Scope *s = &sp->scope;
     assert(s->parent->type == STGlobal || s->frame->numLocalVars == s->frame->refs.len);
@@ -1248,6 +1256,8 @@ static PipeRunner *mkPipeRunner(struct pass *ctx, PipeInstance *sp) {
             ctx->arena, i32s, s->frame->refs.len, s->frame->refs.len
         ),
         .body = sp->pipe->left,
+        .useOSPipe = cmdIsSystem(ctx, sp->pipe->left)
+                  || cmdIsSystem(ctx, sp->pipe->right),
     };
 
     for (i32 i = 0; i < s->frame->refs.len; i++) {

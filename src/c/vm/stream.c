@@ -163,7 +163,7 @@ static StreamItem next(void *self) {
     NSyncCVBroadcast(&pipe->canWrite);
 
     if (repeat) {
-        MUST_TAIL return next(self);
+        return next(self);
     }
     return item;
 }
