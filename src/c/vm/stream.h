@@ -44,6 +44,7 @@ typedef struct {
 
     Bytes buf;
     MemValue current;
+    MemValue batch;
     i32   batchPos, batchLen;
     isize textSeen;
     ARC  *currentARC;

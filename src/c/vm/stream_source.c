@@ -20,6 +20,7 @@ END_TYPE_INFO_FIELDS
 
 static void srcSetEmpty(Source *src) {
     MSet(&src->current, (Value){ .type = VEnd });
+    MClean(&src->batch);
     src->textSeen = 0;
     ARCFree(src->currentARC);
     src->currentARC = NULL;
@@ -33,36 +34,22 @@ void InitSource(Source *src) {
 }
 void FinalizeSource(Source *src) {
     MClean(&src->current);
+    MClean(&src->batch);
     free(src->buf.a);
     ARCFree(src->currentARC);
 }
 
 Source SourceSaveState(Source *src) {
-    Source storage = {};
-    storage.imp = src->imp;
-    storage.arc = src->arc;
-    if (src->out.len > 0) {
-        storage.out = src->out;
-        storage.buf = src->buf;
-        src->out = (Bytes){};
-        src->buf = (Bytes){};
-    }
-    src->imp = MkIface(EmptySrcImp, (Empty *)NULL);
-    src->arc = NULL;
-    srcSetEmpty(src);
+    Source storage = *src;
+    *src = (Source){};
+    InitSource(src);
     return storage;
 }
 
 void SourceRestoreState(Source *src, Source *storage) {
     ARCFree(src->arc);
-    src->imp = storage->imp;
-    src->arc = storage->arc;
-    src->out = (Bytes){}; // discard read but not used input
-    if (storage->buf.a != NULL) {
-        free(src->buf.a);
-        src->buf = storage->buf;
-        src->out = storage->out;
-    }
+    FinalizeSource(src);
+    *src = *storage;
 }
 
 static Error drSrcFetch(void *self) {
@@ -97,6 +84,10 @@ IMPLEMENT_CUSTOM(Reader, drSrcReader, Source)
 END_IMPLEMENT
 
 static Error srcFetch(Source *src) {
+    if (!VZero(src->batch.v) || VType(src->current.v) != VEnd) {
+        return NoError;
+    }
+
     Value out;
     ARC *arc = NULL;
     for (;;) {
@@ -111,7 +102,7 @@ static Error srcFetch(Source *src) {
             VRelease(batch.value);
             continue;
         }
-        MSet(&src->current, batch.value);
+        MSet(&src->batch, batch.value);
         src->batchPos = 0;
         src->batchLen = len;
         src->textSeen = 0;
@@ -129,8 +120,7 @@ static Error srcFetch(Source *src) {
     return NoError;
 }
 
-Value srcDirectReader(Zone *z, Source *src) {
-    Bytes out = ZBytes(z, 128 - ValueSize);
+Value srcDirectReader(Zone *z, Source *src, Bytes out) {
     isize empty = out.len;
     for (;;) {
         Error err = ReaderAppendNextLine(MkIface(drSrcReader, src), &out);
@@ -159,17 +149,64 @@ Value srcDirectReader(Zone *z, Source *src) {
             continue;
         } else if (out.len == empty) {
             free(out.a);
-            MUST_TAIL return SourceNext(z, src);
+            return SourceNext(z, src);
         }
     }
     return MkStrFromBytes(out);
+}
+
+T2(Value, bool) srcDirectReaderBatch(Zone *z, Source *src) {
+    Bytes buf = ZBytes(z, 32 * 1024 - ValueSize);
+    isize start = buf.len;
+    if (src->out.len > 0) {
+        BytesWrite(&buf, src->out);
+    }
+    if (buf.len < 1024) {
+        Error err = ICALL(AS(src->current.v, DirectReader), Read, &buf, 0);
+        if (ErrEq(err, ErrEOF)) {
+            FREE(err);
+        } else if (err.tab) {
+            ZFreeAny(buf.a);
+            return (T2(Value, bool)){ PackIface(err) };
+        }
+    }
+    isize pos = StrLastIndexByte(BytesToStr(buf), '\n');
+    if (pos < start) {
+        return (T2(Value, bool)){
+            srcDirectReader(z, src, buf),
+            false
+        };
+    }
+    src->buf.len = 0;
+    BytesWrite(&src->buf, SHIFT(buf, pos + 1));
+    src->out = src->buf;
+    buf.len = pos + 1;
+    Value v = MkStrFromBytes(buf);
+    defer { VRelease(v); }
+
+    Str str = VStrRef(&v);
+
+    Values list = ZValues(z, 127);
+    for (isize pos = 0; pos < str.len; ) {
+        isize len = StrIndexByte(SHIFT(str, pos), '\n');
+        if (len == -1) {
+            break;
+        }
+        Value cur = VStrSlice(VReference(v), pos, pos + len);
+        pos += len + 1;
+        ZVALUES_APPEND(z, list, cur);
+    }
+    return (T2(Value, bool)){
+        MkListFromValues(list),
+        true
+    };
 }
 
 static void srcAdvance(Source *src) {
     if (src->batchLen > 0) {
         src->batchPos++;
         if (src->batchPos >= src->batchLen) {
-            srcSetEmpty(src);
+            MClean(&src->batch);
             src->batchPos = 0;
             src->batchLen = 0;
         }
@@ -179,17 +216,15 @@ static void srcAdvance(Source *src) {
 }
 
 Value SourceNext(Zone *zone, Source *src) {
-    if (VType(src->current.v) == VEnd) {
-        VTRY(srcFetch(src));
-    }
+    VTRY(srcFetch(src));
 
-    if (IS(src->current.v, DirectReader)) {
-        MUST_TAIL return srcDirectReader(zone, src);
+    if (VZero(src->batch.v) && IS(src->current.v, DirectReader)) {
+        return srcDirectReader(zone, src, ZBytes(zone, 128 - ValueSize));
     }
 
     Value out;
-    if (src->batchPos < src->batchLen) {
-        out = VIndexTake(src->current.v, src->batchPos);
+    if (!VZero(src->batch.v)) {
+        out = VIndexTake(src->batch.v, src->batchPos);
         srcAdvance(src);
     } else {
         out = MTake(&src->current);
@@ -211,16 +246,17 @@ Value SourceNext(Zone *zone, Source *src) {
 }
 
 T2(Value, bool) SourceNextBatch(Zone *zone, Source *src) {
-    if (VType(src->current.v) == VEnd) {
-        Error err = srcFetch(src);
-        if (err.tab) {
-            return (T2(Value, bool)){ PackIface(err) };
-        }
+    Error err = srcFetch(src);
+    if (err.tab) {
+        return (T2(Value, bool)){ PackIface(err) };
     }
 
-    if (src->textSeen == 0 && src->batchPos < src->batchLen) {
-        Value batch = MTake(&src->current);
-        srcSetEmpty(src);
+    if (VZero(src->batch.v) && IS(src->current.v, DirectReader)) {
+        MUST_TAIL return srcDirectReaderBatch(zone, src);
+    }
+
+    if (src->textSeen == 0 && !VZero(src->batch.v)) {
+        Value batch = MTake(&src->batch);
         batch = VTypeTab(batch)->Slice(batch, MkInt(src->batchPos), MkInt(src->batchLen));
         src->batchPos = 0;
         src->batchLen = 0;
@@ -279,12 +315,10 @@ static Error textRead(void *self, Bytes *buf) {
 
 static Error textFetch(void *self) {
     Source *src = self;
-    if (VType(src->current.v) == VEnd) {
-        TRY(srcFetch(src));
-    }
+    TRY(srcFetch(src));
 
     DirectReader dr = AS(src->current.v, DirectReader);
-    if (dr.tab) {
+    if (VZero(src->batch.v) && dr.tab) {
         isize len = src->out.len;
         Error err = drSrcFetch(src);
         if (!err.tab) {
@@ -304,9 +338,11 @@ static Error textFetch(void *self) {
     assert(src->out.len < 128);
 
     // Grab next value
-    Value v = MBorrow(&src->current);
-    if (src->batchLen > 0) {
-        v = VIndexInt(v, src->batchPos);
+    Value v;
+    if (VZero(src->batch.v)) {
+        v = MBorrow(&src->current);
+    } else {
+        v = VIndexInt(MBorrow(&src->batch), src->batchPos);
     }
     if (!VIsStr(v)) {
         return Errorf("textsource", "type %q is not a string", VTypeName(v));

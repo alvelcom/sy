@@ -112,7 +112,7 @@ static void *pumpToFD(void *voidArg) {
     defer { Close(arg->dst); };
     DirectWriter w = MkFDWriter(arg->dst);
 
-    Bytes space = { aligned_alloc(16, 1024), 0, 1024 };
+    Bytes space = MAKE_SLICE(Bytes, 0, 32 * 1024);
     defer { free(space.a); }
 
     while (!IsThreadCanceled()) {
