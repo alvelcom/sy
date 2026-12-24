@@ -206,29 +206,8 @@ isize StrIndex(Str in, Str needle) {
 }
 
 isize StrLastIndexByte(Str in, u8 x1) {
-    if (!in.len) {
-        return -1;
-    }
-
-    u8x16 xx1 = u8x16Init(x1);
-    const intptr_t chunk = sizeof(u8x16);
-
-    const char *it = in.a + in.len - 1;
-    for (; it >= in.a + chunk; it -= chunk) {
-        u8x16 data = u8x16LoadU(it - chunk + 1);
-        u16 mask = u8x16EqualMask(xx1, data);
-        if (mask) {
-            u16 pos = __builtin_clzll((u64)mask) + 16 - 64;
-            return (intptr_t)(it - in.a) - pos;
-        }
-    }
-
-    for (; it >= in.a; it--) {
-        if (*it == x1) {
-            return (intptr_t)(it - in.a);
-        }
-    }
-    return -1;
+    u8x16 xx = u8x16Init(x1);
+    return BytesLastIndexFunc(StrToBytes(in), eq1, &xx);
 }
 
 

@@ -96,8 +96,17 @@ static always_inline u16 u8x16Mask(u8x16 v) {
     return mask;
 }
 static always_inline u16 u8x16CTZ(u8x16 v) {
-    for (i32 i = 0; i < 16; i++) {
+    for (u16 i = 0; i < 16; i++) {
         if (v.a[i]) {
+            return i;
+        }
+    }
+    return 16;
+}
+
+static always_inline u16 u8x16CLZ(u8x16 v) {
+    for (u16 i = 0; i < 16; i++) {
+        if (v.a[16 - i]) {
             return i;
         }
     }

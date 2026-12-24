@@ -90,6 +90,10 @@ static always_inline u8 u8x16CTZ(u8x16 a) {
     return __builtin_ctz((u16)_mm_movemask_epi8(a));
 }
 
+static always_inline u8 u8x16CLZ(u8x16 a) {
+    return __builtin_clz((u32)_mm_movemask_epi8(a)) - 16;
+}
+
 extern const u8x16 u8x16LeftMask[16];
 extern const u8x16 u8x16RightMask[16];
 

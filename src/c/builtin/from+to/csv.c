@@ -156,7 +156,7 @@ static Error __attribute__((noinline)) fromCSVInner(
                 cell = ReadTillByte(r, '"', &buf, &err);
                 if (err.tab) {
                     if (ErrEq(err, ErrEOF)) {
-                        err = MkStaticError("the last cell has no closing \"");
+                        err = MkStaticError(S("the last cell has no closing \""));
                     }
                     return err;
                 }

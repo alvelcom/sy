@@ -60,6 +60,9 @@ static always_inline void BytesWrite(Bytes *dst, Bytes from) {
 static inline isize BytesIndexByte(Bytes haystack, u8 needle) {
     return StrIndexByte(BytesToStr(haystack), needle);
 }
+static inline isize BytesLastIndexByte(Bytes haystack, u8 needle) {
+    return StrLastIndexByte(BytesToStr(haystack), needle);
+}
 
 static inline i8 Byte16IndexByte(Bytes haystack, u8 needle) {
     assume(haystack.len >= 16);
