@@ -90,7 +90,7 @@ Error ErrSkip(Error err, Error skip) {
         i32 j = 0;
         for (i32 i = 0; i < multi->len; i++) {
             Error cur = ErrSkip(multi->a[i], skip);
-            if (err.tab) {
+            if (cur.tab) {
                 multi->a[j] = cur;
                 j++;
             }
