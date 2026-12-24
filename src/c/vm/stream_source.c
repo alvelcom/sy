@@ -58,12 +58,7 @@ static Error drSrcFetch(void *self) {
     assert(dr.tab);
 
     if (unlikely(src->buf.cap < 4096)) {
-        Bytes buf = MAKE_SLICE(Bytes, src->out.len, 32 * 1024);
-        if (src->out.len > 0) {
-            memmove(buf.a, src->out.a, src->out.len);
-        }
-        free(src->buf.a);
-        src->buf = buf;
+        BytesGrow(&src->buf, 32 * 1024);
     } else if (src->out.len > 0) {
         if (src->out.a != src->buf.a) {
             memmove(src->buf.a, src->out.a, src->out.len);

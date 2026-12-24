@@ -9,35 +9,27 @@
 void FixedBytesAppendRune(Bytes *b, rune r);
 
 static always_inline Bytes NewBytes(isize len, isize cap) {
-    assert(len < cap);
+    assert(len <= cap);
     cap = ROUNDUP((isize)32, cap);
     char *ptr = aligned_alloc(32, cap);
     assert(ptr);
     return (Bytes){ ptr, len, cap };
 }
 
-static inline Bytes BytesAppend(Bytes into, Bytes from) {
-    if (unlikely(labs(into.cap) - into.len < from.len)) {
-        assert((bool)into.a == (bool)into.cap); // fail to modify constant slices
-        usize target = ROUNDUP(32, into.len + from.len);
-        usize cap = MAX((usize)into.cap * 2, target);
-        char *ptr = aligned_alloc(32, cap);
-        if (into.len > 0) {
-            memcpy(ptr, into.a, (usize)into.len);
-        }
-        if (into.cap > 0) {
-            free(into.a);
-        }
-        into = (Bytes){ ptr, into.len, (isize)cap };
+static inline void BytesGrow(Bytes *dst, isize target) {
+    if (dst->cap >= target) {
+        return;
     }
-    if (from.len) {
-        memcpy(into.a + into.len, from.a, (usize)from.len);
-    }
-    return (Bytes){ into.a, into.len + from.len, into.cap };
-}
 
-static always_inline void BytesWrite(Bytes *into, Bytes from) {
-    *into = BytesAppend(*into, from);
+    target = ROUNDUP(32, target);
+    isize cap = MAX(dst->cap * 2, target);
+    char *ptr = aligned_alloc(32, cap);
+    if (dst->len > 0) {
+        memcpy(ptr, dst->a, (usize)dst->len);
+    }
+    free(dst->a);
+    dst->a = ptr;
+    dst->cap = cap;
 }
 
 static always_inline void FixedBytesWrite(Bytes *into, Bytes from) {
@@ -48,8 +40,21 @@ static always_inline void FixedBytesWrite(Bytes *into, Bytes from) {
             from.a, from.len
         );
     }
-    memcpy(into->a + into->len, from.a, from.len);
+    if (from.len > 0) {
+        memcpy(into->a + into->len, from.a, from.len);
+    }
     into->len += from.len;
+}
+
+static always_inline void BytesWrite(Bytes *dst, Bytes from) {
+    if ((bool)dst->a != (bool)dst->cap) {
+        Panicf(
+            "invalid dst buffer: {%p, %zd, %zd}\n",
+            dst->a, dst->len, dst->cap
+        );
+    }
+    BytesGrow(dst, dst->len + from.len);
+    FixedBytesWrite(dst, from);
 }
 
 static inline isize BytesIndexByte(Bytes haystack, u8 needle) {

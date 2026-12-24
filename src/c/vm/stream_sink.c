@@ -15,6 +15,43 @@ TYPE_INFO_FIELDS(Sink)
     TIFIELD(Sink, arc,     &ARCTI),
 END_TYPE_INFO_FIELDS
 
+void InitSink(Sink *sink) {
+    *sink = (Sink){
+        .imp = MkIface(EmptySinkImp, EMPTY),
+    };
+}
+void FinalizeSink(Sink CONSUME *sink) {
+    ARCFree(sink->arc);
+    free(sink->pending.a);
+    InitSink(sink);
+}
+
+Sink SinkSaveState(Sink *sink) {
+    Sink storage = *sink;
+    storage.pending = (Bytes){};
+    if (unlikely(sink->pending.len > 0)) {
+        storage.pending = MAKE_SLICE(Bytes, 0, sink->pending.len);
+        FixedBytesWrite(&storage.pending, sink->pending);
+    }
+    sink->pending.len = 0;
+    sink->imp = MkIface(EmptySinkImp, (Empty *)NULL);
+    sink->arc = NULL;
+    sink->dirty = false;
+    return storage;
+}
+
+void SinkRestoreState(Sink *sink, Sink CONSUME *storage) {
+    SinkDiscard(sink);
+    ARCFree(sink->arc);
+    Bytes pending = sink->pending;
+    *sink = *storage;
+    if (unlikely(storage->pending.len > 0)) {
+        FixedBytesWrite(&pending, storage->pending);
+        free(storage->pending.a);
+    }
+    sink->pending = pending;
+}
+
 static Error sinkWrite(void *self, Bytes data) {
     Sink *sink = self;
     if (sink->imp.tab == &EmptySinkImp) {
@@ -22,6 +59,7 @@ static Error sinkWrite(void *self, Bytes data) {
         return NoError;
     }
 
+    BytesGrow(&sink->pending, 4096);
     BytesWrite(&sink->pending, data);
     DirectWriter *dw = CAST(sink->imp, DirectWriterSinkImp);
     if (dw) {
@@ -99,6 +137,10 @@ Error SinkPut(Sink *sink, CONSUME Value v) {
     if (!dw) {
         TRY(SinkFlush(sink));
         return ICALL(sink->imp, Put, v);
+    }
+
+    if (sink->pending.cap < 4096) {
+        BytesGrow(&sink->pending, 32 * 1024);
     }
 
     struct BufferedWriter bw = { sink->pending, *dw };
@@ -227,31 +269,6 @@ bool SinkCanPutReader(Sink *sink) {
 
 Error SinkPutReader(Sink *sink, DirectReader r, ARC *arc) {
     return ICALL(sink->imp, PutReader, r, arc);
-}
-
-void SinkSaveState(Sink *sink, Sink *storage) {
-    storage->imp = sink->imp;
-    storage->arc = sink->arc;
-    storage->dirty = sink->dirty;
-    if (unlikely(sink->pending.len > 0)) {
-        storage->pending = MAKE_SLICE(Bytes, 0, sink->pending.len);
-        FixedBytesWrite(&storage->pending, sink->pending);
-        sink->pending.len = 0;
-    }
-    sink->imp = MkIface(EmptySinkImp, (Empty *)NULL);
-    sink->arc = NULL;
-    sink->dirty = false;
-}
-
-void SinkRestoreState(Sink *sink, Sink *storage) {
-    assert(sink->pending.len == 0);
-    if (unlikely(storage->pending.len)) {
-        FixedBytesWrite(&sink->pending, storage->pending);
-        free(storage->pending.a);
-    }
-    sink->imp = storage->imp;
-    sink->arc = storage->arc;
-    sink->dirty = storage->dirty;
 }
 
 IMPLEMENT(Writer, Sink)

@@ -22,7 +22,8 @@ static always_inline isize BytesIndexFunc(
 
     // Str and Bytes should be always 16-byte alligned, which means it's
     // safe to touch the same 16-byte block, even after .len.
-    if (unlikely(in.len < 16)) {
+
+    if (in.len < 16) {
         u8 start = (u8)(uintptr_t)in.a & 0xF;
         u8 end   = start + (u8)in.len;
         u8x16 block;

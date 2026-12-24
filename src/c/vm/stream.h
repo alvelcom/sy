@@ -52,10 +52,10 @@ typedef struct {
 
 TYPE_INFO_PROTO(Source);
 
-void InitSource(Source *src);
-void FinalizeSource(Source *src);
-Source SourceSaveState(Source *src); // Reset source to an empty state
-void SourceRestoreState(Source *src, Source *CONSUME storage);
+void   InitSource        (Source *src);
+void   FinalizeSource    (Source CONSUME *src);
+Source SourceSaveState   (Source *src); // reset source to an empty state
+void   SourceRestoreState(Source *src, Source *CONSUME storage);
 
 Value SourceNext(Zone *z, Source *src);
 Value SourceNextAll(Zone *z, Source *src);
@@ -86,18 +86,21 @@ typedef struct {
 
 TYPE_INFO_PROTO(Sink);
 
+void InitSink        (Sink *sink);
+void FinalizeSink    (Sink CONSUME *sink);
+Sink SinkSaveState   (Sink *sink); // reset sink to an empty state
+void SinkRestoreState(Sink *sink, Sink CONSUME *storage);
+
 Error SinkFlush    (Sink *sink); // flush all pending stuff (if any)
 Error SinkFlushln  (Sink *sink); // same but add \n at the end if it wasn't here
 void  SinkDiscard  (Sink *sink); // discard all pending stuff
 Error SinkPut      (Sink *sink, CONSUME Value v);
 Error SinkPutBatch (Sink *sink, CONSUME Value batch);
-Error SinkPutReader(Sink *sink, CONSUME DirectReader r, ARC *arc);
+Error SinkPutReader(Sink *sink, DirectReader r, ARC *arc);
 Error SinkPutDoc   (Sink *sink, Doc doc);
 bool  SinkCanPutReader(Sink *sink);
 void  SinkClose    (Sink *sink);
 
-void  SinkSaveState   (Sink *sink, Sink *ZEROED  storage); // Reset sink to an empty state
-void  SinkRestoreState(Sink *sink, Sink *CONSUME storage);
 
 IMPLEMENT_PROTO(Writer, SinkWriter, Sink);
 

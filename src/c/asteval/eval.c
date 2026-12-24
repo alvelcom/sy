@@ -172,10 +172,8 @@ static Error assignCmd(VM *vm, NodeAssign *assign) {
     } *out = NEW(*out);
     out->c = (Capture){};
     out->arc = MkARC(true, 1, MkIface(CaptureFreer, &out->c));
-    defer { ARCFree(&out->arc.arc); }
 
-    Sink saved = {};
-    SinkSaveState(&vm->out, &saved);
+    Sink saved = SinkSaveState(&vm->out);
     defer { SinkRestoreState(&vm->out, &saved); }
     vm->out.imp = MkIface(CaptureSinkImp, &out->c);
     vm->out.arc = &out->arc.arc;
@@ -846,15 +844,12 @@ void *pipeThread(void *voidArg) {
     arg->err = NoError;
 
     defer {
-        ARCFree(arg->vm.out.arc);
-        arg->vm.out.arc = NULL;
-        arg->vm.out.imp = (SinkImp){};
+        arg->err = JOIN_ERRORS(
+            VMLeaveDefers(vm, arg->err)
+        );
+        FinalizeSink(&arg->vm.out);
+        FinalizeSink(&arg->vm.err);
 
-        ARCFree(arg->vm.err.arc);
-        arg->vm.err.arc = NULL;
-        arg->vm.err.imp = (SinkImp){};
-
-        arg->err = VMLeaveDefers(vm, arg->err);
         ThreadControlDone(ThisThread);
     };
 
@@ -1023,10 +1018,8 @@ static Error redirectStdout(VM *vm, int fd, NodeCmd cmd) {
         true, 1,
         MkFDCloser(fd)
     );
-    defer { ARCFree(&p->arc.arc); }
 
-    Sink saved = {};
-    SinkSaveState(&vm->out, &saved);
+    Sink saved = SinkSaveState(&vm->out);
     defer { SinkRestoreState(&vm->out, &saved); }
     vm->out.imp = MkIface(DirectWriterSinkImp, &p->dw);
     vm->out.arc = &p->arc.arc;
@@ -1086,13 +1079,10 @@ static Error redirect(VM *vm, NodeRedirect *redir) {
             return enrich(vm, redir->base.range, err);
         }
 
-        Sink saved = {};
-        SinkSaveState(&vm->out, &saved);
+        Sink saved = SinkSaveState(&vm->out);
         defer { SinkRestoreState(&vm->out, &saved); }
         vm->out.imp = ret._1;
         vm->out.arc = ret._2;
-
-        defer { ARCFree(ret._2); }
 
         return UNTIL_ERROR(
             EvalCmd(vm, redir->cmd),
@@ -1581,10 +1571,8 @@ static Value inlineCmd(VM *vm, NodeCmd cmd) {
     } *box = NEW(*box);
     box->box = (Box){};
     box->arc = MkARC(true, 1, MkIface(MemValueFreer, &box->box.m));
-    defer { ARCFree(&box->arc.arc); }
 
-    Sink savedOut = {};
-    SinkSaveState(&vm->out, &savedOut);
+    Sink savedOut = SinkSaveState(&vm->out);
     defer { SinkRestoreState(&vm->out, &savedOut); }
     vm->out.imp = MkIface(BoxSinkImp, &box->box);
     vm->out.arc = &box->arc.arc;
@@ -1629,10 +1617,8 @@ static Value listCmd(VM *vm, NodeCmd cmd) {
     } *out = NEW(*out);
     out->c = (Capture){};
     out->arc = MkARC(true, 1, MkIface(CaptureFreer, &out->c));
-    defer { ARCFree(&out->arc.arc); }
 
-    Sink saved = {};
-    SinkSaveState(&vm->out, &saved);
+    Sink saved = SinkSaveState(&vm->out);
     defer { SinkRestoreState(&vm->out, &saved); }
     vm->out.imp = MkIface(CaptureSinkImp, &out->c);
     vm->out.arc = &out->arc.arc;
@@ -2255,15 +2241,13 @@ static Error holdModCmd(void *self, VM *vm) {
     } *buf = NEW(*buf);
     buf->c = (Capture){};
     buf->arc = MkARC(true, 1, MkIface(CaptureFreer, &buf->c));
-    defer { ARCFree(&buf->arc.arc); ARCFree(&buf->arc.arc);}
 
     Error err = {};
     ExValues output = {};
     defer { MCleanAll(E2Ms(output)); }
     {
-        Sink savedOut = {}, savedErr = {};
-        SinkSaveState(&vm->out, &savedOut);
-        SinkSaveState(&vm->err, &savedErr);
+        Sink savedOut = SinkSaveState(&vm->out);
+        Sink savedErr = SinkSaveState(&vm->err);
         defer {
             SinkRestoreState(&vm->out, &savedOut);
             SinkRestoreState(&vm->err, &savedErr);
@@ -2303,14 +2287,12 @@ static Error holdErrModCmd(void *self, VM *vm) {
     } *buf = NEW(*buf);
     buf->c = (Capture){};
     buf->arc = MkARC(true, 1, MkIface(CaptureFreer, &buf->c));
-    defer { ARCFree(&buf->arc.arc); }
 
     Error err = {};
     ExValues output = {};
     defer { MCleanAll(E2Ms(output)); }
     {
-        Sink saved = {};
-        SinkSaveState(&vm->err, &saved);
+        Sink saved = SinkSaveState(&vm->err);
         defer { SinkRestoreState(&vm->err, &saved); }
         vm->err.imp = MkIface(CaptureSinkImp, &buf->c);
         vm->err.arc = &buf->arc.arc;
@@ -2339,71 +2321,64 @@ static Error holdErrModCmd(void *self, VM *vm) {
 static Error ignoreModCmd(void *self, VM *vm) {
     IgnoreMod *mod = self;
 
-    Sink saved = {};
-    SinkSaveState(&vm->out, &saved);
+    Sink saved = SinkSaveState(&vm->out);
     defer { SinkRestoreState(&vm->out, &saved); }
 
     Error err = ICALL(mod->cmd, Run, vm);
     FREE(err);
-
-    vm->out.pending.len = 0;
+    SinkDiscard(&vm->out);
     return NoError;
 }
 
 static Error mergeModCmd(void *self, VM *vm) {
     MergeMod *mod = self;
 
-    Sink saved = {};
-    SinkSaveState(&vm->err, &saved);
+    Sink saved = SinkSaveState(&vm->err);
+    defer { SinkRestoreState(&vm->err, &saved); }
     vm->err.imp = vm->out.imp;
     vm->err.arc = ARCClone(vm->out.arc);
-    defer {
-        SinkFlush(&vm->err);
-        ARCFree(vm->err.arc);
-        SinkRestoreState(&vm->err, &saved);
-    }
 
-    return ICALL(mod->cmd, Run, vm);
+    return JOIN_ERRORS(
+        ICALL(mod->cmd, Run, vm),
+        SinkFlushln(&vm->err)
+    );
 }
 
 static Error muteModCmd(void *self, VM *vm) {
     MuteMod *mod = self;
 
-    Sink savedOut = {}, savedErr = {};
-    SinkSaveState(&vm->out, &savedOut);
-    SinkSaveState(&vm->err, &savedErr);
+    Sink savedOut = SinkSaveState(&vm->out);
+    Sink savedErr = SinkSaveState(&vm->err);
     defer {
         SinkRestoreState(&vm->out, &savedOut);
         SinkRestoreState(&vm->err, &savedErr);
     }
 
     Error err = ICALL(mod->cmd, Run, vm);
-    vm->out.pending.len = 0;
-    vm->err.pending.len = 0;
+    SinkDiscard(&vm->out);
+    SinkDiscard(&vm->err);
     return err;
 }
 
 static Error noErrModCmd(void *self, VM *vm) {
     MuteMod *mod = self;
 
-    Sink savedErr = {};
-    SinkSaveState(&vm->err, &savedErr);
+    Sink savedErr = SinkSaveState(&vm->err);
     defer { SinkRestoreState(&vm->err, &savedErr); }
 
     Error err = ICALL(mod->cmd, Run, vm);
-    vm->err.pending.len = 0;
+    SinkDiscard(&vm->err);
     return err;
 }
 
 static Error noOutModCmd(void *self, VM *vm) {
     MuteMod *mod = self;
 
-    Sink savedOut = {};
-    SinkSaveState(&vm->out, &savedOut);
+    Sink savedOut = SinkSaveState(&vm->out);
     defer { SinkRestoreState(&vm->out, &savedOut); }
 
     Error err = ICALL(mod->cmd, Run, vm);
-    vm->out.pending.len = 0;
+    SinkDiscard(&vm->out);
     return err;
 }
 
@@ -2449,18 +2424,15 @@ static Error timeModCmd(void *self, VM *vm) {
 static Error toErrModCmd(void *self, VM *vm) {
     MuteMod *mod = self;
 
-    Sink savedOut = {};
-    SinkSaveState(&vm->out, &savedOut);
+    Sink savedOut = SinkSaveState(&vm->out);
     defer { SinkRestoreState(&vm->out, &savedOut); }
-
     vm->out.imp = vm->err.imp;
     vm->out.arc = ARCClone(vm->err.arc);
-    defer { ARCFree(vm->err.arc); }
 
-    Error err = ICALL(mod->cmd, Run, vm);
-    FREE(SinkFlushln(&vm->err));
-
-    return err;
+    return ERR_JOIN(
+        ICALL(mod->cmd, Run, vm),
+        SinkFlushln(&vm->err)
+    );
 }
 
 static Error tryModCmd(void *self, VM *vm) {
@@ -2475,17 +2447,16 @@ static Error okModCmd(void *self, VM *vm) {
     bool result;
 
     {
-        Sink savedOut = {}, savedErr = {};
-        SinkSaveState(&vm->out, &savedOut);
-        SinkSaveState(&vm->err, &savedErr);
+        Sink savedOut = SinkSaveState(&vm->out);
+        Sink savedErr = SinkSaveState(&vm->err);
         defer {
             SinkRestoreState(&vm->out, &savedOut);
             SinkRestoreState(&vm->err, &savedErr);
         }
 
         Error err = ICALL(mod->cmd, Run, vm);
-        vm->out.pending.len = 0;
-        vm->err.pending.len = 0;
+        SinkDiscard(&vm->out);
+        SinkDiscard(&vm->err);
 
         result = err.tab == NULL;
 
@@ -2501,17 +2472,16 @@ static Error failsModCmd(void *self, VM *vm) {
 
     bool result;
     {
-        Sink savedOut = {}, savedErr = {};
-        SinkSaveState(&vm->out, &savedOut);
-        SinkSaveState(&vm->err, &savedErr);
+        Sink savedOut = SinkSaveState(&vm->out);
+        Sink savedErr = SinkSaveState(&vm->err);
         defer {
             SinkRestoreState(&vm->out, &savedOut);
             SinkRestoreState(&vm->err, &savedErr);
         }
 
         Error err = ICALL(mod->cmd, Run, vm);
-        vm->out.pending.len = 0;
-        vm->err.pending.len = 0;
+        SinkDiscard(&vm->out);
+        SinkDiscard(&vm->err);
 
         result = err.tab != NULL;
 

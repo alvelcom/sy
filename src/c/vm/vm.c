@@ -40,8 +40,6 @@ END_TYPE_INFO_FIELDS
 
 void InitVM(VM *vm, Global *global) {
     const isize stackSize = 2*1024*1024;
-    const isize outSinkBuf = 32 * 1024;
-    const isize errSinkBuf = 1024;
     *vm = (VM){
         .stack  = (MemValues){
             aligned_alloc(PAGE_SIZE, stackSize), 0, stackSize / ValueSize
@@ -56,21 +54,14 @@ void InitVM(VM *vm, Global *global) {
         .env.v = MkEmptyMap,
         .cookies.v = MkEmptyList,
 
-        .out = (Sink){
-            .pending = { aligned_alloc(PAGE_SIZE, outSinkBuf), 0, outSinkBuf },
-            .imp = MkIface(EmptySinkImp, (Empty *)NULL),
-        },
-        .err = (Sink){
-            .pending = { aligned_alloc(64, errSinkBuf), 0, errSinkBuf },
-            .imp = MkIface(EmptySinkImp, (Empty *)NULL),
-        },
-
         .inEnabled = false,
     };
     vm->stack.a[0] = (MemValue){};
     vm->stack.a += 1;
     vm->stack.cap -= 1;
     InitSource(&vm->in);
+    InitSink(&vm->out);
+    InitSink(&vm->err);
 }
 
 void VMNewThread(VM *child, VM *parent) {
@@ -95,10 +86,10 @@ void FreeVM(VM *vm) {
     MCleanAll(E2Ms(vm->argstack));
 
     FinalizeSource(&vm->in);
+    FinalizeSink(&vm->out);
+    FinalizeSink(&vm->err);
 
     vm->stack.a -= 1;
-    free(vm->out.pending.a);
-    free(vm->err.pending.a);
     free(vm->stack.a);
     free(vm->argstack.a);
 }
