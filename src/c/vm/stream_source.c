@@ -176,25 +176,11 @@ T2(Value, bool) srcDirectReaderBatch(Zone *z, Source *src) {
     BytesWrite(&src->buf, SHIFT(buf, pos + 1));
     src->out = src->buf;
     buf.len = pos + 1;
-    Value v = MkStrFromBytes(buf);
-    defer { VRelease(v); }
 
-    Str str = VStrRef(&v);
+    Value2 lines = VStrSplitLines(z, MkStrFromBytes(buf));
+    assert(VStrRef(&lines._2).len == 0);
 
-    Values list = ZValues(z, 127);
-    for (isize pos = 0; pos < str.len; ) {
-        isize len = StrIndexByte(SHIFT(str, pos), '\n');
-        if (len == -1) {
-            break;
-        }
-        Value cur = VStrSlice(VReference(v), pos, pos + len);
-        pos += len + 1;
-        ZVALUES_APPEND(z, list, cur);
-    }
-    return (T2(Value, bool)){
-        MkListFromValues(list),
-        true
-    };
+    return (T2(Value, bool)){ lines._1, true };
 }
 
 static void srcAdvance(Source *src) {

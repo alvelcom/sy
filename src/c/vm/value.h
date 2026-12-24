@@ -915,6 +915,7 @@ Value MkNow(const TimeZone *tz);
 Value MkDuration(duration d);
 
 Value2 VCompoundSplitOption(Zone *z, CONSUME Value v);
+Value2 VStrSplitLines(Zone *z, CONSUME Value v);
 
 Value MkList(Zone *z, i32 len, i32 cap);
 Value MkListFromValues(Values in);

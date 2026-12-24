@@ -91,8 +91,8 @@ void FinalizeSink    (Sink CONSUME *sink);
 Sink SinkSaveState   (Sink *sink); // reset sink to an empty state
 void SinkRestoreState(Sink *sink, Sink CONSUME *storage);
 
-Error SinkFlush    (Sink *sink); // flush all pending stuff (if any)
-Error SinkFlushln  (Sink *sink); // same but add \n at the end if it wasn't here
+Error SinkFlush    (Sink *sink); // flush pending stuff, but keep the incomplete line
+Error SinkFlushln  (Sink *sink); // same but treat the incomplete line as a complete one
 void  SinkDiscard  (Sink *sink); // discard all pending stuff
 Error SinkPut      (Sink *sink, CONSUME Value v);
 Error SinkPutBatch (Sink *sink, CONSUME Value batch);

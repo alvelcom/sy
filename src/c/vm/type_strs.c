@@ -715,6 +715,26 @@ Value2 VCompoundSplitOption(Zone *z, CONSUME Value v) {
     return out;
 }
 
+Value2 VStrSplitLines(Zone *z, CONSUME Value v) {
+    defer { VRelease(v); }
+
+    Str str = VStrRef(&v);
+    Value rest = MkEmptyStr;
+    Values list = ZValues(z, 127);
+    for (isize pos = 0; pos < str.len; ) {
+        isize len = StrIndexByte(SHIFT(str, pos), '\n');
+        if (len == -1) {
+            rest = VStrSlice(VReference(v), pos, str.len);
+            break;
+        }
+        Value cur = VStrSlice(VReference(v), pos, pos + len);
+        pos += len + 1;
+        ZVALUES_APPEND(z, list, cur);
+    }
+
+    return (Value2){ MkListFromValues(list), rest };
+}
+
 /*
  * XStr
  */

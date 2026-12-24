@@ -55,7 +55,7 @@ void SinkRestoreState(Sink *sink, Sink CONSUME *storage) {
 static Error sinkWrite(void *self, Bytes data) {
     Sink *sink = self;
     if (sink->imp.tab == &EmptySinkImp) {
-        sink->pending.len = 0;
+        SinkDiscard(sink);
         return NoError;
     }
 
@@ -69,22 +69,29 @@ static Error sinkWrite(void *self, Bytes data) {
         return err;
     }
 
-    data = sink->pending;
-    while (data.len) {
-        isize pos = BytesIndexByte(data, '\n');
-        if (pos == -1) {
-            break;
-        }
-
-        Bytes line = SUBSLICE(data, 0, pos);
-        data = SUBSLICE(data, pos + 1, data.len);
-
-        TRY(ICALL(sink->imp, Put, MkStr(NULL, BytesToStr(line))));
+    isize pos = BytesLastIndexByte(sink->pending, '\n');
+    if (pos == -1) {
+        return NoError;
     }
-    if (data.len) {
-        memmove(sink->pending.a, data.a, data.len);
+
+    Value str = MkStr(NULL, SUBSLICE(BytesToStr(sink->pending), 0, pos + 1));
+    isize rest = sink->pending.len - pos - 1;
+    if (rest > 0) {
+        memmove(sink->pending.a, sink->pending.a + pos + 1, rest);
     }
-    sink->pending.len = data.len;
+    sink->pending.len = rest;
+    Value2 lines = VStrSplitLines(NULL, str);
+    if (sink->imp.tab->PutBatch != NULL) {
+        return ICALL(sink->imp, PutBatch, lines._1);
+    }
+    defer { VRelease(lines._1); }
+    isize len = VLen(lines._1);
+    for (isize i = 0; i < len; i++) {
+        Value v = VIndexTake(lines._1, i);
+        Error err = AS(v, Error);
+        TRY(err);
+        TRY(ICALL(sink->imp, Put, v));
+    }
     return NoError;
 }
 
@@ -97,52 +104,29 @@ static Error sinkFlush(void *self) {
 }
 
 Error SinkFlush(Sink *sink) {
-    if (sink->pending.len == 0) {
-        return NoError;
-    }
-    TRY(sinkWrite(sink, (Bytes){}));
-    if (sink->pending.len == 0) {
-        return NoError;
-    }
-    Value leftover = MkStr(NULL, BytesToStr(sink->pending));
-    sink->pending.len = 0;
-    assert(sink->imp.tab != &DirectWriterSinkImp);
-    return ICALL(sink->imp, Put, leftover);
+    return sinkFlush(sink);
 }
 
 Error SinkFlushln(Sink *sink) {
-    if (sink->pending.len == 0) {
-        return NoError;
-    }
-    if (LAST(sink->pending) != '\n') {
+    if (sink->imp.tab != &DirectWriterSinkImp &&
+        sink->pending.len > 0 && LAST(sink->pending) != '\n'
+    ) {
         BytesWrite(&sink->pending, B("\n"));
     }
-    TRY(sinkWrite(sink, (Bytes){}));
-    assert(sink->pending.len == 0);
-    return NoError;
+
+    return sinkFlush(sink);
 }
 
 void SinkDiscard(Sink *sink) {
     sink->pending.len = 0;
 }
 
-Error SinkPut(Sink *sink, CONSUME Value v) {
-    VSEEN(v, CODE_LOCATION);
-
-    if (sink->imp.tab == &EmptySinkImp) {
-        VRelease(v);
-        return NoError;
-    }
-    DirectWriter *dw = CAST(sink->imp, DirectWriterSinkImp);
-    if (!dw) {
-        TRY(SinkFlush(sink));
-        return ICALL(sink->imp, Put, v);
-    }
+static Error sinkPutDirectWriter(Sink *sink, CONSUME Value v) {
+    DirectWriter *dw = MUST_CAST(sink->imp, DirectWriterSinkImp);
 
     if (sink->pending.cap < 4096) {
         BytesGrow(&sink->pending, 32 * 1024);
     }
-
     struct BufferedWriter bw = { sink->pending, *dw };
     Writer w = MkIface(BufferedWriter, &bw);
     defer {
@@ -167,6 +151,20 @@ Error SinkPut(Sink *sink, CONSUME Value v) {
     }
 }
 
+Error SinkPut(Sink *sink, CONSUME Value v) {
+    VSEEN(v, CODE_LOCATION);
+    if (sink->imp.tab == &EmptySinkImp) {
+        VRelease(v);
+        return NoError;
+    }
+    if (sink->imp.tab == &DirectWriterSinkImp) {
+        return sinkPutDirectWriter(sink, v);
+    }
+
+    TRY(SinkFlushln(sink));
+    return ICALL(sink->imp, Put, v);
+}
+
 Error SinkPutBatch(Sink *sink, CONSUME Value batch) {
     VSEEN(batch, CODE_LOCATION);
 
@@ -177,7 +175,7 @@ Error SinkPutBatch(Sink *sink, CONSUME Value batch) {
 
     DirectWriter *dw = CAST(sink->imp, DirectWriterSinkImp);
     if (!dw) {
-        TRY(SinkFlush(sink));
+        TRY(SinkFlushln(sink));
         if (sink->imp.tab->PutBatch != NULL) {
             return ICALL(sink->imp, PutBatch, batch);
         }
