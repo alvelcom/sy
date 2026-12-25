@@ -170,7 +170,7 @@ static Error bufWrite(void *self, Bytes b) {
 
 static Error lineBufWrite(void *self, Bytes b) {
     struct BufferedWriter *bw = self;
-    isize lastN = StrLastIndexByte((Str){ b.a, b.len }, '\n');
+    isize lastN = BytesLastIndexByte(b, '\n');
     if (lastN == -1) {
         return bufAppend(bw, b);
     }

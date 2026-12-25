@@ -501,38 +501,34 @@ static Error pad(i32 n, Writer w) {
     return NoError;
 }
 
-Error FVPrintf(Writer w, const char *restrict fmt, va_list ap) {
+Error FVPrintf(Writer w, const char *restrict fmtPtr, va_list ap) {
     bool needFlush = false;
 
-    const char *begin = fmt;
-    while (*begin) {
-        const char *end = strchr(begin, '%');
-        if (end == NULL) {
-            return FPuts(InplaceStr(begin), w);
+    isize len = strlen(fmtPtr);
+    Bytes fmt = { alloca(len + 16), len };
+    memcpy(fmt.a, fmtPtr, len);
+    memset(fmt.a + len, 0, 16);
+
+    while (fmt.len > 0) {
+        isize pos = BytesIndexByte(fmt, '%');
+        if (pos == -1) {
+            return FPut(fmt, w);
         }
-        if (begin != end) {
-            Error err = ICALL(w, Write, (Bytes){(char *)begin, end-begin});
-            if (err.tab) {
-                return err;
-            }
-            begin = end;
+        if (pos > 0) {
+            TRY(ICALL(w, Write, SUBSLICE(fmt, 0, pos)));
+            fmt = SHIFT(fmt, pos + 1);
+        } else {
+            fmt = SHIFT(fmt, 1);
         }
-        if (*begin != '%') {
-            continue;
-        }
-        begin++;
-        if (*begin == '%') {
-            Error err = FPutLit("%", w);
-            if (err.tab) {
-                return err;
-            }
-            begin++;
+        if (fmt.a[0] == '%') {
+            TRY(FPutLit("%", w));
+            fmt = SHIFT(fmt, 1);
             continue;
         }
 
         i32 len = 0;
-        struct Format format = FormatParse(begin, &len);
-        begin += len;
+        struct Format format = FormatParse(fmt.a, &len);
+        fmt = SHIFT(fmt, len);
 
         Bytes tmp = LOCAL(Bytes, 128);
         switch (format.verb) {

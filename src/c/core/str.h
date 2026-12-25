@@ -41,7 +41,7 @@ Str   StrCopy(Arena *a, Str s);
 ZStr  StrCopyNull(Arena *a, Str s);
 Str   StrCCopy(Arena *a, const char *in);
 char *CStrCopy(Arena *a, Str s);
-Str StrReplaceIndex(Arena *a, Str src, isize begin, isize end, Str replace);
+Str   StrReplaceIndex(Arena *a, Str src, isize begin, isize end, Str replace);
 
 static always_inline Str StrSlice(Str s, isize begin, isize end) {
     return SUBSLICE(s, begin, end);
@@ -57,9 +57,4 @@ static always_inline Str BytesToStr(Bytes b) {
 }
 
 #define InplaceStr(s) ((Str){.a = s, .len = strlen(s)})
-
-#define CStr(s, buf) StrCStr(s, buf, sizeof(buf))
-#define EmptyStr ((Str){0})
-
-
-#define ZBYTES_APPEND_ZERO(buf) do { APPEND(buf, '\0'); (buf).len--; }
+#define EmptyStr ((Str){})
