@@ -511,13 +511,24 @@ void Panicf(const char *restrict fmt, ...) __attribute__((cold, noreturn));
 typedef i64 monotonic;
 typedef i64 duration; // time spent in nanoseconds
 
-#define NOW() ({                                        \
+#define NOW_USING(clk) ({                               \
     struct timespec tp;                                 \
-    clock_gettime(CLOCK_MONOTONIC, &tp);                \
+    clock_gettime(clk, &tp);                            \
     (duration)tp.tv_sec*Second + (duration)tp.tv_nsec;  \
 })
 
-#define SINCE(time) ((duration)(NOW() - (time)))
+#define NOW() NOW_USING(CLOCK_MONOTONIC)
+
+#if defined(CLOCK_MONOTONIC_COARSE)
+#   define NOW_COARSE() NOW_USING(CLOCK_MONOTONIC_COARSE)
+#elif defined(CLOCK_MONOTONIC_RAW)
+#   define NOW_COARSE() NOW_USING(CLOCK_MONOTONIC_RAW)
+#else
+#   define NOW_COARSE() NOW_USING(CLOCK_MONOTONIC)
+#endif
+
+#define SINCE(time)        ((duration)(NOW() - (time)))
+#define SINCE_COARSE(time) ((duration)(NOW_COARSE() - (time)))
 
 #define Nanosecond  ((duration)1)
 #define Microsecond ((duration)1e3)

@@ -79,9 +79,13 @@ END_INTERFACE
 
 typedef struct {
     Bytes   pending;
-    bool    dirty; // set, when next put needs to add a new line
-    SinkImp imp;
     ARC    *arc;
+    SinkImp imp;
+    bool    dirty; // set, when next put needs to add a new line
+
+    bool    batchingEnabled;
+    Values  batch;
+    monotonic oldest; // age of an oldest item in the batch
 } Sink;
 
 TYPE_INFO_PROTO(Sink);
@@ -91,6 +95,7 @@ void FinalizeSink    (Sink CONSUME *sink);
 Sink SinkSaveState   (Sink *sink); // reset sink to an empty state
 void SinkRestoreState(Sink *sink, Sink CONSUME *storage);
 
+Error SinkBatching (Sink *sink, bool enable); // group individual puts together
 Error SinkFlush    (Sink *sink); // flush pending stuff, but keep the incomplete line
 Error SinkFlushln  (Sink *sink); // same but treat the incomplete line as a complete one
 void  SinkDiscard  (Sink *sink); // discard all pending stuff

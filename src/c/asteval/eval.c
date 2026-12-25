@@ -681,6 +681,12 @@ static Error forOverSource(VM *vm, NodeFor *f) {
     if (!vm->inEnabled) {
         return NoError;
     }
+    bool batching = vm->out.batchingEnabled;
+    Error err = SinkBatching(&vm->out, true);
+    if (err.tab) {
+        return ErrJoin(err, SinkBatching(&vm->out, batching));
+    }
+
     vm->inEnabled = false;
     Source src = vm->in;
     vm->in = (Source){};
@@ -691,29 +697,36 @@ static Error forOverSource(VM *vm, NodeFor *f) {
         vm->inEnabled = true;
     };
 
-
     struct forIterator it = {
         .vm = vm,
         .f = f,
         .iteration = 0,
         .emptyChain = isEmptyChain(f->chain),
     };
+
     for (;;) {
         Value v = SourceNext(vm->zone, &src);
-        Error err = AS(v, Error);
-        if (err.tab && ErrEq(err, ErrEOF)) {
+        err = AS(v, Error);
+        if (ErrEq(err, ErrEOF)) {
+            FREE(err);
+            err = NoError;
             break;
         }
         if (err.tab) {
-            return err;
+            break;
         }
 
         err = for1Iterate(&it, v);
+        if (ErrEq(err, ErrStop)) {
+            FREE(err);
+            err = NoError;
+            break;
+        }
         if (err.tab) {
-            return ErrSkip(err, ErrStop);
+            break;
         }
     }
-    return NoError;
+    return ErrJoin(err, SinkBatching(&vm->out, batching));
 }
 
 static Error forOverExpr(VM *vm, NodeFor *f, NodeExpr expr) {
@@ -846,7 +859,9 @@ void *pipeThread(void *voidArg) {
 
     defer {
         arg->err = JOIN_ERRORS(
-            VMLeaveDefers(vm, arg->err)
+            VMLeaveDefers(vm, arg->err),
+            SinkFlushln(&vm->out),
+            SinkFlushln(&vm->err)
         );
         FinalizeSink(&arg->vm.out);
         FinalizeSink(&arg->vm.err);
@@ -1027,7 +1042,7 @@ static Error redirectStdout(VM *vm, int fd, NodeCmd cmd) {
 
     return UNTIL_ERROR(
         EvalCmd(vm, cmd),
-        SinkFlush(&vm->out)
+        SinkFlushln(&vm->out)
     );
 }
 
@@ -1087,7 +1102,7 @@ static Error redirect(VM *vm, NodeRedirect *redir) {
 
         return UNTIL_ERROR(
             EvalCmd(vm, redir->cmd),
-            SinkFlush(&vm->out)
+            SinkFlushln(&vm->out)
         );
     }
     if (redir->direction == NRFrom && tab->AsSource != NULL) {
@@ -1104,7 +1119,7 @@ static Error redirect(VM *vm, NodeRedirect *redir) {
 
         return UNTIL_ERROR(
             EvalCmd(vm, redir->cmd),
-            SinkFlush(&vm->out)
+            SinkFlushln(&vm->out)
         );
     }
 

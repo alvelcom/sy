@@ -7,6 +7,7 @@
 #include "core/reflection.h"
 
 #include "richtext/doc.h"
+#include "vm/alloc.h"
 #include "vm/stream.h"
 
 TYPE_INFO_FIELDS(Sink)
@@ -21,6 +22,7 @@ void InitSink(Sink *sink) {
     };
 }
 void FinalizeSink(Sink CONSUME *sink) {
+    SinkDiscard(sink);
     ARCFree(sink->arc);
     free(sink->pending.a);
     InitSink(sink);
@@ -37,6 +39,8 @@ Sink SinkSaveState(Sink *sink) {
     sink->imp = MkIface(EmptySinkImp, (Empty *)NULL);
     sink->arc = NULL;
     sink->dirty = false;
+    sink->batch = (Values){};
+    sink->batchingEnabled = false;
     return storage;
 }
 
@@ -103,8 +107,39 @@ static Error sinkFlush(void *self) {
     return sinkWrite(sink, (Bytes){});
 }
 
+static Error sinkFlushBatch(Sink *sink, bool force) {
+    if (ZVALUES_LEN(sink->batch) == 0) {
+        return NoError;
+    }
+
+    duration spent = SINCE_COARSE(sink->oldest);
+
+    isize next = -1;
+    if (spent > 10 * Millisecond) {
+        next = sink->batch.cap/2;
+    } else if (force) {
+        next = sink->batch.cap;
+    } else if (sink->batch.len < sink->batch.cap) {
+        return NoError;
+    } else if (spent < Millisecond) {
+        next = sink->batch.cap*2;
+    } else {
+        next = sink->batch.cap;
+    }
+
+    if (next == -1) {
+        return NoError;
+    }
+
+    Value batch = MkListFromValues(sink->batch);
+    sink->batch = ZValues(NULL, CLAMP(next, (isize)2, (isize)4096) - 1);
+    return ICALL(sink->imp, PutBatch, batch);
+}
+
 Error SinkFlush(Sink *sink) {
-    return sinkFlush(sink);
+    TRY(sinkFlush(sink));
+    TRY(sinkFlushBatch(sink, false));
+    return NoError;
 }
 
 Error SinkFlushln(Sink *sink) {
@@ -114,11 +149,17 @@ Error SinkFlushln(Sink *sink) {
         BytesWrite(&sink->pending, B("\n"));
     }
 
-    return sinkFlush(sink);
+    TRY(sinkFlush(sink));
+    TRY(sinkFlushBatch(sink, true));
+    return NoError;
 }
 
 void SinkDiscard(Sink *sink) {
     sink->pending.len = 0;
+    if (sink->batch.a != NULL) {
+        VRelease(MkListFromValues(sink->batch));
+        sink->batch = (Values){};
+    }
 }
 
 static Error sinkPutDirectWriter(Sink *sink, CONSUME Value v) {
@@ -151,6 +192,28 @@ static Error sinkPutDirectWriter(Sink *sink, CONSUME Value v) {
     }
 }
 
+static Error sinkBatchPut(Sink *sink, CONSUME Value v) {
+    if (sink->batch.cap == 0) {
+        sink->batch = ZValues(NULL, 127);
+    }
+    APPEND_LOCAL(sink->batch, VUnBorrow(v));
+    if (ZVALUES_LEN(sink->batch) == 1) {
+        sink->oldest = NOW();
+    }
+    return sinkFlushBatch(sink, false);
+}
+
+Error SinkBatching(Sink *sink, bool enable) {
+    if (enable && sink->imp.tab->PutBatch == NULL) {
+        return NoError;
+    }
+    sink->batchingEnabled = enable;
+    if (!enable) {
+        return sinkFlushBatch(sink, true);
+    }
+    return NoError;
+}
+
 Error SinkPut(Sink *sink, CONSUME Value v) {
     VSEEN(v, CODE_LOCATION);
     if (sink->imp.tab == &EmptySinkImp) {
@@ -161,35 +224,21 @@ Error SinkPut(Sink *sink, CONSUME Value v) {
         return sinkPutDirectWriter(sink, v);
     }
 
-    TRY(SinkFlushln(sink));
+    if (unlikely(sink->pending.len > 0)) {
+        Error err = SinkFlushln(sink);
+        if (err.tab) {
+            VRelease(v);
+            return err;
+        }
+    }
+    if (sink->batchingEnabled) {
+        return sinkBatchPut(sink, v);
+    }
     return ICALL(sink->imp, Put, v);
 }
 
-Error SinkPutBatch(Sink *sink, CONSUME Value batch) {
-    VSEEN(batch, CODE_LOCATION);
-
-    if (sink->imp.tab == &EmptySinkImp || VLen(batch) == 0) {
-        VRelease(batch);
-        return NoError;
-    }
-
-    DirectWriter *dw = CAST(sink->imp, DirectWriterSinkImp);
-    if (!dw) {
-        TRY(SinkFlushln(sink));
-        if (sink->imp.tab->PutBatch != NULL) {
-            return ICALL(sink->imp, PutBatch, batch);
-        }
-        defer { VRelease(batch); }
-        isize len = VLen(batch);
-        for (isize i = 0; i < len; i++) {
-            Value v = VIndexTake(batch, i);
-            Error err = AS(v, Error);
-            TRY(err);
-            TRY(ICALL(sink->imp, Put, v));
-        }
-        return NoError;
-    }
-
+static Error sinkPutBatchDirectWriter(Sink *sink, CONSUME Value batch) {
+    DirectWriter *dw = MUST_CAST(sink->imp, DirectWriterSinkImp);
     struct BufferedWriter bw = { sink->pending, *dw };
     Writer w = MkIface(BufferedWriter, &bw);
     defer {
@@ -225,6 +274,33 @@ Error SinkPutBatch(Sink *sink, CONSUME Value batch) {
         }
         return NoError;
     }
+}
+
+Error SinkPutBatch(Sink *sink, CONSUME Value batch) {
+    VSEEN(batch, CODE_LOCATION);
+
+    if (sink->imp.tab == &EmptySinkImp || VLen(batch) == 0) {
+        VRelease(batch);
+        return NoError;
+    }
+
+    if (sink->imp.tab == &DirectWriterSinkImp) {
+        return sinkPutBatchDirectWriter(sink, batch);
+    }
+
+    TRY(SinkFlushln(sink));
+    if (sink->imp.tab->PutBatch != NULL) {
+        return ICALL(sink->imp, PutBatch, batch);
+    }
+    defer { VRelease(batch); }
+    isize len = VLen(batch);
+    for (isize i = 0; i < len; i++) {
+        Value v = VIndexTake(batch, i);
+        Error err = AS(v, Error);
+        TRY(err);
+        TRY(ICALL(sink->imp, Put, v));
+    }
+    return NoError;
 }
 
 Error SinkPutDoc(Sink *sink, Doc doc) {
