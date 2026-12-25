@@ -51,3 +51,4 @@ void ZFreeAny(void *v);
 #define ZBYTES_APPEND(z, bytes, element) APPEND(bytes, element)
 
 #define ZVALUES_LEN(slice) (MAX((i32)0, (slice).len - 1))
+#define ZBYTES_LEN(bytes)  (MAX((isize)0, (bytes).len - 16))
