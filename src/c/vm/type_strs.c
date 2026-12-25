@@ -716,7 +716,10 @@ Value2 VCompoundSplitOption(Zone *z, CONSUME Value v) {
 }
 
 Value2 VStrSplitLines(Zone *z, CONSUME Value v) {
+    v = VUnBorrow(v);
     defer { VRelease(v); }
+
+    i32 refInc = 0;
 
     Str str = VStrRef(&v);
     Value rest = MkEmptyStr;
@@ -727,9 +730,25 @@ Value2 VStrSplitLines(Zone *z, CONSUME Value v) {
             rest = VStrSlice(VReference(v), pos, str.len);
             break;
         }
-        Value cur = VStrSlice(VReference(v), pos, pos + len);
+        Value cur;
+        if (len <= IStrMaxLen && pos + 16 < str.len) {
+            cur = MkStrFast(SUBSLICE(str, pos, pos + len));
+        } else if (len <= IStrMaxLen) {
+            cur = MkStr(z, SUBSLICE(str, pos, pos + len));
+        } else {
+            cur = v;
+            cur.str.begin += pos;
+            cur.str.end    = cur.str.begin + len;
+            refInc++;
+        }
         pos += len + 1;
         ZVALUES_APPEND(z, list, cur);
+    }
+
+    if (refInc > 0) {
+        Stored *s = VStored(v);
+        assert(s);
+        Atomic(add_fetch, Acquire, &s->refCounter, refInc);
     }
 
     return (Value2){ MkListFromValues(list), rest };

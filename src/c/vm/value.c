@@ -97,12 +97,37 @@ StoredTag VStoredTag(Value v) {
     }
 }
 
+void vRelease(Value CONSUME v, Stored *s, const CodeLocation *cl);
+
+static void cleanNormal(Stored *s, const CodeLocation *cl) {
+    for (i32 i = s->refsBegin; i < s->refsEnd; ) {
+        Stored *cur = VStored(s->a[i].v);
+        if (!cur || s->a[i].v.borrow) {
+            i++;
+            continue;
+        }
+
+        i32 count = 1;
+        while (i + count < s->refsEnd) {
+            if (!s->a[i + count].v.borrow && VStored(s->a[i + count].v) == cur) {
+                count++;
+            } else {
+                break;
+            }
+        }
+        u32 refs = Atomic(sub_fetch, Release, &cur->refCounter, count);
+        if (refs == 0) {
+            vRelease(s->a[i].v, cur, cl);
+        }
+        i += count;
+    }
+}
+
 void vRelease(Value CONSUME v, Stored *s, const CodeLocation *cl) {
     switch (VStoredTag(v)) {
     case STNormal:
-        for (u32 i = s->refsBegin; i < s->refsEnd; i++) {
-            VRelease_(s->a[i].v, cl);
-        }
+        cleanNormal(s, cl);
+        /* fallthrough */
 
     case STPlain:
         ZFree(s);

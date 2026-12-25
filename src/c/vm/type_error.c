@@ -8,7 +8,6 @@ Error mkVMError(VM *vm, Bytes b, Error writeErr) {
         free(b.a);
         return writeErr;
     }
-    assert(b.len <= 4096);
 
     struct VMError *err = (void *)b.a;
     err->refCounter = 1;
