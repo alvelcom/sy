@@ -395,6 +395,20 @@ static void runTests(
 
     CmdRouter *r = CAST(tests, CmdRouterCmd);
     if (!r) {
+        Value run = MBorrow(&vm->stack.a[1]);
+        bool skip = false;
+        for (isize i = 0; i < VLen(run); i++) {
+            skip = true;
+            Value item = VIndexInt(run, i);
+            if (VIsStr(item) && StrHasPrefix(BytesToStr(*testname), VStrRef(&item))) {
+                skip = false;
+                break;
+            }
+        }
+        if (skip) {
+            return;
+        }
+
         stats->total++;
         VMArgsSave(vm, 0);
 
@@ -502,7 +516,7 @@ END_IMPLEMENT
 
 static const OptMapper SyTestOptsTemplate = {
     .name = S("sy test"),
-    .frame = { 1, 0 },
+    .frame = { 2, 0 },
     .summary = S("run tests"),
     .description = MkIface(StrDoc, &S(TEST_DESC)),
     .longOpts = CONST_SLICE(OptKVs, {
@@ -512,6 +526,11 @@ static const OptMapper SyTestOptsTemplate = {
         .dst.varLoc = MkLocalVarLoc(0),
         .dst.summary = S("more output"),
         .isBool = true,
+    }, {
+        .name = S("run"),
+        .dst.varLoc = MkLocalVarLoc(1),
+        .dst.summary = S("run only these tests"),
+        .append = true,
     }),
     .shortOpts = CONST_SLICE(OptKVs, {
         .name = S("v"),
@@ -520,6 +539,11 @@ static const OptMapper SyTestOptsTemplate = {
         .dst.varLoc = MkLocalVarLoc(0),
         .dst.summary = S("more output"),
         .isBool = true,
+    }, {
+        .name = S("r"),
+        .dst.varLoc = MkLocalVarLoc(1),
+        .dst.summary = S("run only these tests"),
+        .append = true,
     }),
     .chain.elipsis = &(ArgDst){
         .name = S("files"),
