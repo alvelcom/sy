@@ -98,7 +98,7 @@ static Error applyMutOperation(
 static Error augmentedAssign(VM *vm, NodeAssign *assign, ExValues right) {
     OpDef opDef = IDX(AssignOps, assign->op);
 
-    if (right.len != 1) {
+    if (ExValuesLen(right) != 1) {
         MCleanAll(E2Ms(right));
         return Errorf(
             "assign",
@@ -106,6 +106,7 @@ static Error augmentedAssign(VM *vm, NodeAssign *assign, ExValues right) {
             opDef.text, ExValuesLen(right)
         );
     }
+    Value param = ExIterTake(right, ExIterBegin(right));
 
     assert(assign->left.len == 1);
     NodeExpr left = assign->left.a[0];
@@ -114,13 +115,13 @@ static Error augmentedAssign(VM *vm, NodeAssign *assign, ExValues right) {
     case NVar: {
         VarRef var = FollowVarLoc(vm, assign->left.a[0].var->base.interp);
         if (var.mu) NSyncMuLock(var.mu);
-        Error err = applyMutOperation(vm, assign->op, var.mem, right.a[0].v);
+        Error err = applyMutOperation(vm, assign->op, var.mem, param);
         if (var.mu) NSyncMuUnlock(var.mu);
         return enrich(vm, assign->base.range, err);
     }
 
     case NSel:
-        return selUpdate(vm, assign->op, left.sel, right.a[0].v);
+        return selUpdate(vm, assign->op, left.sel, param);
 
     default:
     }
