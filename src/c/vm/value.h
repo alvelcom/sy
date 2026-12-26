@@ -130,6 +130,8 @@ typedef enum ValueType {
 
     VFD,
     VPipe,
+    VSink,
+    VSource,
     VDir,
     VWrapCmd,
     VClosure,

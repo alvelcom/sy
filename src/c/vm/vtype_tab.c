@@ -19,6 +19,7 @@
 #include "vm/type_numbers_proto.h"
 #include "vm/type_pipe_proto.h"
 #include "vm/type_ranges_proto.h"
+#include "vm/type_streams_proto.h"
 #include "vm/type_strs_proto.h"
 #include "vm/type_table_proto.h"
 #include "vm/type_version_proto.h"
@@ -112,6 +113,12 @@ static u128 hashDefault(Value in, u128 chain) {
     }
     return Hash128(in.data128, chain);
 }
+static u128 hashDefaultRef(Value in, u128 chain) {
+    return Hash128(
+        (u128){ VType(in), (uintptr_t)VStored(in) },
+        chain
+    );
+}
 static bool equalDefault(Value a, Value b) {
     if (a.tag >= VTRef) {
         vTabTrap(a, S("Equal"));
@@ -125,6 +132,9 @@ static i8 compareDefault(Value a, Value b) {
         vTabTrap(a, S("Compare"));
     }
     return CLAMP((i64)a.data64[1] - (i64)b.data64[1], (i64)-1, (i64)1);
+}
+static i8 compareDefaultRef(Value a, Value b) {
+    return CMP((uintptr_t)VStored(a), (uintptr_t)VStored(b));
 }
 bool VTabHasCompare(const ValueTypeTab *tab) {
     return tab && tab->Compare != compareTrap;
@@ -159,6 +169,8 @@ IMPLEMENT_PROTO(Freer, VOrderedMapFreer,    Stored);
 IMPLEMENT_PROTO(Freer, VOrderedMapFreerDec, Stored);
 IMPLEMENT_PROTO(Freer, VFDFreer,            Stored);
 IMPLEMENT_PROTO(Freer, VFDFreerDec,         Stored);
+IMPLEMENT_PROTO(Freer, VStreamFreer,        Stored);
+IMPLEMENT_PROTO(Freer, VStreamFreerDec,     Stored);
 
 static const ValueTypeTab valueTypes[] = {
 
@@ -488,6 +500,32 @@ static const ValueTypeTab valueTypes[] = {
         .Close = vPipeClose,
         .AsSink = vPipeAsSink,
         .AsSource = vPipeAsSource,
+    ),
+
+    [VSource] = ValueTypeTabWithDefaults(
+        .name = S("Source"),
+        .Format = vStreamFormat,
+        .Pretty = vStreamPretty,
+        .ToJSON = vGenericStrToJSON,
+        .Hash = hashDefaultRef,
+        .Compare = compareDefaultRef,
+        .Close = vStreamClose,
+        .AsSource = vSourceAsSource,
+        .Freer = &VStreamFreer,
+        .FreerDec = &VStreamFreerDec,
+    ),
+
+    [VSink] = ValueTypeTabWithDefaults(
+        .name = S("Sink"),
+        .Format = vStreamFormat,
+        .Pretty = vStreamPretty,
+        .ToJSON = vGenericStrToJSON,
+        .Hash = hashDefaultRef,
+        .Compare = compareDefaultRef,
+        .Close = vStreamClose,
+        .AsSink = vSinkAsSink,
+        .Freer = &VStreamFreer,
+        .FreerDec = &VStreamFreerDec,
     ),
 
     [VDir] = ValueTypeTabWithDefaults(

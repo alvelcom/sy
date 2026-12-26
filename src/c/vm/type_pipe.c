@@ -87,6 +87,7 @@ Value vPipeIndex(Value CONSUME in, Value field) {
     struct SPipe *s = (void *)in.ref.ptr;
     defer { VRelease(in); }
     VTRY(EXPECT_VSTR(field));
+
     Str name = VStrRef(&field);
     if (StrEqual(name, S("reader"))) {
         return VReference(s->reader.v);
@@ -108,7 +109,6 @@ Error vPipeClose(Value CONSUME in) {
     if (VTypeTab(s->writer.v)->Close != NULL) {
         errW = VTypeTab(s->writer.v)->Close(MBorrow(&s->writer));
     }
-
     return ErrJoin(errR, errW);
 }
 
