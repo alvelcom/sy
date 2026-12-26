@@ -900,8 +900,8 @@ static struct PipeARCs mkValuePipe() {
     );
     Pipe *pipe = &p->pipe;
 
-    p->readerARC = MkARC(false, 1, MkIface(PipeReadCloser,  pipe));
-    p->writerARC = MkARC(false, 1, MkIface(PipeWriteCloser, pipe));
+    p->readerARC = MkARC(false, 1, MkIface(PipeReadFreer,  pipe));
+    p->writerARC = MkARC(false, 1, MkIface(PipeWriteFreer, pipe));
 
     return (struct PipeARCs){
         .read       = MkIface(PipeSrcImp,  pipe),

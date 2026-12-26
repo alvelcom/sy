@@ -131,18 +131,20 @@ typedef struct {
 
     u32 r;
     u32 w;
-    atomic bool writeClosed;
-    atomic bool readClosed;
+    bool readFreed,  writeFreed;
+    bool readClosed, writeClosed;
 
-    Freer onFullClose;
+    Freer onFullClose; // called after both PipeWriteFreer and PipeReadFreer
 } Pipe;
 
 Pipe InitPipe(u32 size, StreamItem ring[size], Freer onFullClose);
 
 IMPLEMENT_PROTO(SrcImp,  PipeSrcImp,      Pipe);
 IMPLEMENT_PROTO(SinkImp, PipeSinkImp,     Pipe);
-IMPLEMENT_PROTO(Freer,   PipeWriteCloser, Pipe);
-IMPLEMENT_PROTO(Freer,   PipeReadCloser,  Pipe);
+IMPLEMENT_PROTO(Job,     PipeWriteCloser, Pipe); // just close
+IMPLEMENT_PROTO(Job,     PipeReadCloser,  Pipe); // just close
+IMPLEMENT_PROTO(Freer,   PipeWriteFreer,  Pipe); // close + potentially free
+IMPLEMENT_PROTO(Freer,   PipeReadFreer,   Pipe); // close + potentially free
 
 /*
  * Box
