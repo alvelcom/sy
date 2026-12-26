@@ -8,11 +8,12 @@
 /*
  * new
  */
-extern OptMapper NewOSPipeOpts, NewHashMapOpts;
+extern OptMapper NewOSPipeOpts, NewPipeOpts, NewHashMapOpts;
 
 static const CmdName newEntries[] = {
     { S("hashmap"), MkIface(OptMapperCmd, &NewHashMapOpts) },
     { S("os-pipe"), MkIface(OptMapperCmd, &NewOSPipeOpts) },
+    { S("pipe"),    MkIface(OptMapperCmd, &NewPipeOpts) },
 };
 static CmdRouter newRouter = MK_CMD_ROUTER("new", "create new values", newEntries, {});
 
