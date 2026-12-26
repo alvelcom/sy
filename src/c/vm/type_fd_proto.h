@@ -5,5 +5,5 @@
 /* type_fd.c:75:NF */ extern i8 vFDCompare (Value a, Value b);
 /* type_fd.c:84:NF */ extern Error vFDClose (Value in);
 /* type_fd.c:98:NF */ extern void sFDFree (void *self);
-/* type_fd.c:114:NF */ extern Tuple_SinkImp_ARCPtr_Error vFDAsSink (Value in);
-/* type_fd.c:132:NF */ extern Tuple_SrcImp_ARCPtr_Error vFDAsSource (Value in);
+/* type_fd.c:113:NF */ extern Tuple_SrcImp_ARCPtr_Error vFDAsSource (Value in);
+/* type_fd.c:133:NF */ extern Tuple_SinkImp_ARCPtr_Error vFDAsSink (Value in);

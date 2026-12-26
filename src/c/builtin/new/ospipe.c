@@ -10,6 +10,7 @@
 #include "richtext/doc.h"
 #include "vm/command.h"
 #include "vm/type_fd_proto.h"
+#include "vm/type_pipe_proto.h"
 
 static Error newOSPipe(void *self, VM *vm) {
     defer { VMLeave(vm); }
@@ -19,9 +20,13 @@ static Error newOSPipe(void *self, VM *vm) {
         return LastErrNo();
     }
 
-    TRY(SinkPut(&vm->out, MkVFD(vm->zone, fds[0], false)));
-    TRY(SinkPut(&vm->out, MkVFD(vm->zone, fds[1], true)));
-    return NoError;
+    Value pipe = MkPipe(
+        vm->zone,
+        MkVFD(vm->zone, fds[0], false),
+        MkVFD(vm->zone, fds[1], true)
+    );
+    TRY(AS(pipe, Error));
+    return SinkPut(&vm->out, pipe);
 }
 TYPE_INFO_EMPTY_IFACE(NewOSPipeCmd);
 IMPLEMENT_CUSTOM(Cmd, newOSPipeCmd, Empty)

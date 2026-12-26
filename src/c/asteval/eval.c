@@ -1092,7 +1092,7 @@ static Error redirect(VM *vm, NodeRedirect *redir) {
     if (redir->direction == NRTo && tab->AsSink != NULL) {
         T3(SinkImp, ARCPtr, Error) ret = tab->AsSink(expr.v);
         if (ret._3.tab) {
-            return enrich(vm, redir->base.range, err);
+            return enrich(vm, redir->base.range, ret._3);
         }
 
         Sink saved = SinkSaveState(&vm->out);
@@ -1108,7 +1108,7 @@ static Error redirect(VM *vm, NodeRedirect *redir) {
     if (redir->direction == NRFrom && tab->AsSource != NULL) {
         T3(SrcImp, ARCPtr, Error) ret = tab->AsSource(expr.v);
         if (ret._3.tab) {
-            return enrich(vm, redir->base.range, err);
+            return enrich(vm, redir->base.range, ret._3);
         }
 
         Source saved = SourceSaveState(&vm->in);
@@ -1122,7 +1122,6 @@ static Error redirect(VM *vm, NodeRedirect *redir) {
             SinkFlushln(&vm->out)
         );
     }
-
 
     int flags = 0;
     switch (redir->direction) {

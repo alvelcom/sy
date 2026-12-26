@@ -37,6 +37,7 @@
 /* type_strs.c:656:NF */ extern Value MkStrFromOffsetBytes (Bytes b, i32 begin, i32 end);
 /* type_strs.c:688:NF */ extern Value VStrSlice (Value v, i32 begin, i32 end);
 /* type_strs.c:705:NF */ extern Value2 VCompoundSplitOption (Zone *z, Value v);
-/* type_strs.c:722:NF */ extern Error XStrBytesAddEscape (Bytes *b, char x);
-/* type_strs.c:737:NF */ extern Value MkXStrFromBytes (Bytes b);
-/* type_strs.c:750:NF */ extern Error VXStrToJSON (Value in, Writer w);
+/* type_strs.c:718:NF */ extern Value2 VStrSplitLines (Zone *z, Value v);
+/* type_strs.c:761:NF */ extern Error XStrBytesAddEscape (Bytes *b, char x);
+/* type_strs.c:776:NF */ extern Value MkXStrFromBytes (Bytes b);
+/* type_strs.c:789:NF */ extern Error VXStrToJSON (Value in, Writer w);

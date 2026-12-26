@@ -17,6 +17,7 @@
 #include "vm/type_list_proto.h"
 #include "vm/type_maps_proto.h"
 #include "vm/type_numbers_proto.h"
+#include "vm/type_pipe_proto.h"
 #include "vm/type_ranges_proto.h"
 #include "vm/type_strs_proto.h"
 #include "vm/type_table_proto.h"
@@ -474,6 +475,19 @@ static const ValueTypeTab valueTypes[] = {
         .AsSource = vFDAsSource,
         .Freer = &VFDFreer,
         .FreerDec = &VFDFreerDec,
+    ),
+
+    [VPipe] = ValueTypeTabWithDefaults(
+        .name = S("Pipe"),
+        .Format = vPipeFormat,
+        .Pretty = vPipePretty,
+        .ToJSON = vGenericStrToJSON,
+        .Hash = vPipeHash,
+        .Compare = vPipeCompare,
+        .Index = vPipeIndex,
+        .Close = vPipeClose,
+        .AsSink = vPipeAsSink,
+        .AsSource = vPipeAsSource,
     ),
 
     [VDir] = ValueTypeTabWithDefaults(

@@ -43,7 +43,7 @@ Value MkVFD(Zone *z, int fd, bool isWriter) {
     } else {
         s->lockedReader = (struct LockedLineReader){
             .r = MkFDReader(fd),
-            .buf = (Bytes){ s->buf, 0, (size - ZSIZEOF(struct SFD)) / ValueSize },
+            .buf = SLICE_FROM_FAM(Bytes, s, buf, (1 + s->size)*ValueSize),
         };
         s->reader = MkIface(LockedLineReader, &s->lockedReader);
     }
@@ -110,6 +110,25 @@ IMPLEMENT_CUSTOM(Freer, VFDFreerDec, Stored)
     .Free = sFDFreeDec,
 END_IMPLEMENT
 
+T3(SrcImp, ARCPtr, Error) vFDAsSource(Value CONSUME in) {
+    struct SFD *s = (void *)in.ref.ptr;
+    if (s->reader.tab == NULL) {
+        VRelease(in);
+        return (T3(SrcImp, ARCPtr, Error)){
+            ._3 = Errorf("fd", "not a writer"),
+        };
+    }
+    u32 count = Atomic(fetch_add, Acquire, &s->arc.arc.counter, 1);
+    if (count != 0) {
+        VRelease(in);
+    } else {
+        VUnBorrow(in);
+    }
+    return (T3(SrcImp, ARCPtr, Error)){
+        ._1 = MkIface(DirectReaderSrcImp, &s->reader),
+        ._2 = &s->arc.arc
+    };
+}
 
 T3(SinkImp, ARCPtr, Error) vFDAsSink(Value CONSUME in) {
     struct SFD *s = (void *)in.ref.ptr;
@@ -122,27 +141,11 @@ T3(SinkImp, ARCPtr, Error) vFDAsSink(Value CONSUME in) {
     u32 count = Atomic(fetch_add, Acquire, &s->arc.arc.counter, 1);
     if (count != 0) {
         VRelease(in);
+    } else {
+        VUnBorrow(in);
     }
     return (T3(SinkImp, ARCPtr, Error)){
         ._1 = MkIface(DirectWriterSinkImp, &s->writer),
-        ._2 = &s->arc.arc
-    };
-}
-
-T3(SrcImp, ARCPtr, Error) vFDAsSource(Value CONSUME in) {
-    struct SFD *s = (void *)in.ref.ptr;
-    if (s->reader.tab == NULL) {
-        VRelease(in);
-        return (T3(SrcImp, ARCPtr, Error)){
-            ._3 = Errorf("fd", "not a writer"),
-        };
-    }
-    u32 count = Atomic(fetch_add, Acquire, &s->arc.arc.counter, 1);
-    if (count != 0) {
-        VRelease(in);
-    }
-    return (T3(SrcImp, ARCPtr, Error)){
-        ._1 = MkIface(DirectReaderSrcImp, &s->reader),
         ._2 = &s->arc.arc
     };
 }

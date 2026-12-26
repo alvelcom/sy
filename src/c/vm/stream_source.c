@@ -251,7 +251,7 @@ T2(Value, bool) SourceNextBatch(Zone *zone, Source *src) {
     }
 
     if (VZero(src->batch.v) && IS(src->current.v, DirectReader)) {
-        MUST_TAIL return srcDirectReaderBatch(zone, src);
+        return srcDirectReaderBatch(zone, src);
     }
 
     if (src->textSeen == 0 && !VZero(src->batch.v)) {

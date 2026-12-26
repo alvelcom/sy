@@ -129,6 +129,7 @@ typedef enum ValueType {
     VStaticError,
 
     VFD,
+    VPipe,
     VDir,
     VWrapCmd,
     VClosure,
@@ -830,6 +831,9 @@ Error VTermPretty(Value in, RichBlock b);
 Error VStrArgWrite(Value in, Writer w); // if v is str and bareword, print raw
 Error VStrArgPretty(Value in, RichBlock b);
 
+static inline Error VPretty(Value in, RichBlock b) { return VTypeTab(in)->Pretty(in, b); }
+static inline u128  VHash  (Value v,  u128 chain)  { return VTypeTab(v)->Hash(v, chain); }
+
 static always_inline Value MkStr(Zone *z, Str s) {
     if (unlikely(s.len > 15)) {
         return MkStrCold(z, s);
@@ -881,7 +885,6 @@ Value VIndex    (Value CONSUME in, Value idx);
 Value VIndexInt (Value CONSUME in, isize idx);
 Value VIndexTake(Value in,         isize idx);
 bool  VZero(Value v);
-u64   VHash(Value v);
 Value VSubSlice(CONSUME Value v, isize begin, isize end);
 
 static inline Error VDump(Value v, Writer w) {
