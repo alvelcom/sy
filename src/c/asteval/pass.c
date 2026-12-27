@@ -26,6 +26,7 @@
 const Strs SyModifiers = CONST_SLICE(Strs,
      S("help"),
 
+     S("coproc!"),
      S("hold!"),
      S("holderr!"),
      S("ignore!"),
@@ -1269,18 +1270,22 @@ static PipeRunner *mkPipeRunner(struct pass *ctx, PipeInstance *sp) {
     return out;
 }
 
-static Cmd modifyCmd(Arena *a, Strs mods, Cmd cmd) {
+static Cmd modifyCmd(Arena *a, Strs mods, Cmd cmd, SourceRange range) {
     if (mods.len == 0) {
         return cmd;
     }
 
     Str head = mods.a[0];
     Strs tail = SUBSLICE(mods, 1, mods.len);
-    cmd = modifyCmd(a, tail, cmd);
+    cmd = modifyCmd(a, tail, cmd, range);
 
     if (StrEqual(head, S("help"))) {
         ARENA_NEW(a, HelpMod, out) { cmd };
         return MkIface(HelpModCmd, out);
+    }
+    if (StrEqual(head, S("coproc!"))) {
+        ARENA_NEW(a, CoProcMod, out) { cmd, MkSourceRange(range) };
+        return MkIface(CoProcModCmd, out);
     }
     if (StrEqual(head, S("hold!"))) {
         ARENA_NEW(a, HoldMod, out) { cmd };
@@ -1389,7 +1394,7 @@ static ClosRunner *mkClosureRunner(Arena *a, Scope *scope, FuncCall *fc, FuncDef
         .exprs = SUBSLICE(fc->args, fd->names.len, fc->args.len),
         .frame = { fd->frame.numLocalVars, fd->frame.numHeapVars },
         .map = mkHeapFrameMap(a, scope, fd->frame.refs, &fd->frame),
-        .cmd = modifyCmd(a, fc->modArgs, MkIface(OptMapperClosureCmd, fd->om)),
+        .cmd = modifyCmd(a, fc->modArgs, MkIface(OptMapperClosureCmd, fd->om), range),
         .location = MkSourceRange(range),
     };
 
@@ -1397,10 +1402,14 @@ static ClosRunner *mkClosureRunner(Arena *a, Scope *scope, FuncCall *fc, FuncDef
 }
 
 static Cmd mkInnerClosureCmd(Arena *a, Scope *s, FuncCall *fc, FuncDef *fd) {
+    SourceRange range = {
+        IDX(fc->args, 0).base->range.begin,
+        LAST(fc->args).base->range.end,
+    };
     ARENA_NEW(a, FrameMapper, mapper) {
         .frame = { fd->frame.numLocalVars, fd->frame.numHeapVars },
         .map = mkHeapFrameMap(a, s, fd->frame.refs, &fd->frame),
-        .cmd = modifyCmd(a, fc->modArgs, MkIface(OptMapperClosureCmd, fd->om)),
+        .cmd = modifyCmd(a, fc->modArgs, MkIface(OptMapperClosureCmd, fd->om), range),
     };
     return MkIface(FrameMapperCmd, mapper);
 }
@@ -1449,7 +1458,7 @@ static Interface callClosureRouter(struct pass *ctx, FuncCall *fc, FuncRouter *f
         ARENA_NEW(ctx->arena, CmdRunner, cr) {
             .exprs = SUBSLICE(fc->args, fr->names.len, fc->args.len),
             .elipsis = elipsis,
-            .cmd = modifyCmd(ctx->arena, fc->modArgs, router),
+            .cmd = modifyCmd(ctx->arena, fc->modArgs, router, range),
             .modifier = fc->modifier,
             .location = MkSourceRange(range),
         };
@@ -1560,7 +1569,7 @@ static Interface callCmdRouter(struct pass *ctx, FuncCall *sc) {
     ARENA_NEW(ctx->arena, CmdRunner, cr) {
         .exprs = exprs,
         .elipsis = elipsis,
-        .cmd = modifyCmd(ctx->arena, sc->modArgs, cmd),
+        .cmd = modifyCmd(ctx->arena, sc->modArgs, cmd, range),
         .modifier = sc->modifier,
         .location = MkSourceRange(range),
     };

@@ -132,6 +132,7 @@ typedef enum ValueType {
     VPipe,
     VSink,
     VSource,
+    VCoProc,
     VDir,
     VWrapCmd,
     VClosure,
@@ -415,6 +416,8 @@ IMPLEMENT_PROTO(Freer, ValueFreer,    Value);
 
 IMPLEMENT_PROTO(Freer, PlainStoredFreer,  Stored);
 IMPLEMENT_PROTO(Freer, NormalStoredFreer, Stored);
+
+IMPLEMENT_PROTO(Job, vFDCloser, Stored);
 
 Freer MkStoredFreer(Value v);
 
@@ -835,6 +838,14 @@ Error VStrArgPretty(Value in, RichBlock b);
 
 static inline Error VPretty(Value in, RichBlock b) { return VTypeTab(in)->Pretty(in, b); }
 static inline u128  VHash  (Value v,  u128 chain)  { return VTypeTab(v)->Hash(v, chain); }
+static inline Error VClose(Value CONSUME v) {
+    ValueTypeTab *tab = VTypeTab(v);
+    if (tab->Close == NULL) {
+        VRelease(v);
+        return NoError;
+    }
+    return tab->Close(v);
+}
 
 static always_inline Value MkStr(Zone *z, Str s) {
     if (unlikely(s.len > 15)) {

@@ -21,6 +21,7 @@
 #include "asteval/eval.h"
 #include "richtext/doc.h"
 #include "vm/type_accessors_proto.h"
+#include "vm/type_coproc.h"
 #include "vm/type_error.h"
 #include "vm/type_fd_proto.h"
 #include "vm/vtype_ops.h"
@@ -167,6 +168,8 @@ static Error assignAssign(VM *vm, NodeAssign *assign, ExValues right) {
 
 
 static Error assignCmd(VM *vm, NodeAssign *assign) {
+    PUSH(bool, vm->inEnabled) = false;
+
     struct {
         ARC1 arc;
         Capture c;
@@ -877,8 +880,10 @@ void *pipeThread(void *voidArg) {
 struct PipeARCs {
     SrcImp  read;
     SinkImp write;
-    ARC    *readClose;
-    ARC    *writeClose;
+    ARC    *readFreer;
+    ARC    *writeFreer;
+    Job     readCloser;
+    Job     writeCloser;
     // or
     Error  err;
 };
@@ -904,10 +909,12 @@ static struct PipeARCs mkValuePipe() {
     p->writerARC = MkARC(false, 1, MkIface(PipeWriteFreer, pipe));
 
     return (struct PipeARCs){
-        .read       = MkIface(PipeSrcImp,  pipe),
-        .write      = MkIface(PipeSinkImp, pipe),
-        .readClose  = &p->readerARC.arc,
-        .writeClose = &p->writerARC.arc,
+        .read        = MkIface(PipeSrcImp,  pipe),
+        .write       = MkIface(PipeSinkImp, pipe),
+        .readFreer   = &p->readerARC.arc,
+        .writeFreer  = &p->writerARC.arc,
+        .readCloser  = MkIface(PipeReadCloser, pipe),
+        .writeCloser = MkIface(PipeWriteCloser, pipe),
     };
 }
 
@@ -932,8 +939,10 @@ static struct PipeARCs mkOSPipe(Zone *z) {
     return (struct PipeARCs){
         .read = src._1,
         .write = sink._1,
-        .readClose = src._2,
-        .writeClose = sink._2,
+        .readFreer = src._2,
+        .writeFreer = sink._2,
+        .readCloser  = MkIface(vFDCloser, VStored(reader)),
+        .writeCloser = MkIface(vFDCloser, VStored(writer)),
     };
 }
 
@@ -978,11 +987,11 @@ static Error pipe_(VM *vm, NodeBinCmd *cmd) {
 
     Source savedIn = SourceSaveState(&vm->in);
     vm->in.imp = pipe.read;
-    vm->in.arc = pipe.readClose;
+    vm->in.arc = pipe.readFreer;
     vm->inEnabled = true;
 
     arg.vm.out.imp = pipe.write;
-    arg.vm.out.arc = pipe.writeClose;
+    arg.vm.out.arc = pipe.writeFreer;
 
     arg.vm.err.imp = vm->err.imp;
     arg.vm.err.arc = ARCClone(vm->err.arc);
@@ -2236,6 +2245,96 @@ IMPLEMENT_CUSTOM(Cmd, NodeCmdCmd, NodeCmd)
     .Run = nodeCmdRun,
 END_IMPLEMENT
 
+void *coProcThread(void *voidArg) {
+    SCoProc *s = voidArg;
+    ThisThread = &s->tc;
+
+    ThreadSetName(S("coproc"));
+
+    VM *vm = &s->vm;
+
+    VMEnter(vm, 0);
+    VMArgsSave(vm, 0);
+    Error err = VCall(vm, s->func.v);
+    err = JOIN_ERRORS(
+        VMLeaveDefers(vm, err),
+        SinkFlushln(&vm->out),
+        SinkFlushln(&vm->err)
+    );
+    FinalizeSink(&vm->out);
+    FinalizeSink(&vm->err);
+
+    ThreadControlDone(ThisThread);
+    if (err.tab) {
+        EPrintf("coproc failed: %w\n", err);
+        FREE(err);
+    }
+
+    VCoProcFreerDec.Free(s);
+
+    return NULL;
+}
+
+static Error coProcModCmd(void *self, VM *vm) {
+    CoProcMod *mod = self;
+    Value func = MkWrapCmd(vm, PackIface(mod->cmd), mod->location);
+    TRY(AS(func, Error));
+
+    Value input;
+    SrcImp inputImp;
+    ARC *inputFreer;
+    if (vm->inEnabled) {
+        input = (Value){};
+        inputImp = vm->in.imp;
+        inputFreer = ARCClone(vm->in.arc);
+    } else {
+        struct PipeARCs inPipe = mkValuePipe();
+        input = WrapSink(vm->zone, inPipe.write, inPipe.writeFreer, inPipe.readCloser);
+        inputImp = inPipe.read;
+        inputFreer = inPipe.readFreer;
+    }
+
+    struct PipeARCs output = mkValuePipe();
+    Value cp = MkCoProc(
+        vm,
+        func,
+        input,
+        WrapSource(vm->zone, output.read, output.readFreer, output.readCloser)
+    );
+    if (IS(cp, Error)) {
+        ARCFree(inputFreer);
+        ARCFree(output.writeFreer);
+        return AS(cp, Error);
+    }
+    SCoProc *coproc = (void *)VStored(cp);
+    coproc->vm.in.imp = inputImp;
+    coproc->vm.in.arc = inputFreer;
+    coproc->vm.out.imp = output.write;
+    coproc->vm.out.arc = output.writeFreer;
+    coproc->vm.err.imp = vm->err.imp;
+    coproc->vm.err.arc = ARCClone(vm->err.arc);
+
+    // One reference is used by the thread itself
+    Value result = VReference(cp);
+
+    pthread_attr_t attr;
+    i32 code = pthread_attr_init(&attr);
+    if (code) goto cantThread;
+
+    code = pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    if (code) goto cantThread;
+
+    code = pthread_create(&coproc->tc.tid, &attr, coProcThread, coproc);
+    if (code) goto cantThread;
+
+    return SinkPut(&vm->out, result);
+
+cantThread:
+    VRelease(result);
+    VRelease(cp);
+    return Errorf("pipe", "can't create a thread: %v", ErrNo(code));
+}
+
 static Error helpModCmd(void *self, VM *vm) {
     defer { VMArgsRestore(vm); }
 
@@ -2507,6 +2606,9 @@ static Error failsModCmd(void *self, VM *vm) {
     return SinkPut(&vm->out, MkBool(result));
 }
 
+IMPLEMENT(Cmd, CoProcMod)
+    .Run = coProcModCmd,
+END_IMPLEMENT
 IMPLEMENT(Cmd, HelpMod)
     .Run = helpModCmd,
 END_IMPLEMENT

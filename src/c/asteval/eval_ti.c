@@ -12,6 +12,11 @@ END_TYPE_INFO_FIELDS
 TYPE_INFO(CmdRunner);
 TYPE_INFO(ClosRunner);
 
+TYPE_INFO_FIELDS(CoProcMod)
+    TIFIELD(CoProcMod, cmd,      &InterfaceTI),
+    TIFIELD(CoProcMod, location, &ValueTI),
+END_TYPE_INFO_FIELDS
+
 TYPE_INFO_FIELDS(HelpMod)
     TIFIELD(HelpMod, cmd, &InterfaceTI),
 END_TYPE_INFO_FIELDS

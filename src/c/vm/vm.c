@@ -78,10 +78,6 @@ void FreeVM(VM *vm) {
     MClean(&vm->env);
     MClean(&vm->cookies);
 
-    ARCFree(vm->in.arc);
-    ARCFree(vm->out.arc);
-    ARCFree(vm->err.arc);
-
     MCleanAll(vm->stack);
     MCleanAll(E2Ms(vm->argstack));
 

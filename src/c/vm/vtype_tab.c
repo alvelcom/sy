@@ -5,11 +5,13 @@
 
 #include "vm/command.h"
 #include "vm/type_error.h"
+#include "vm/type_coproc.h"
 
 #include "vm/command_proto.h"
 #include "vm/value_proto.h"
 
 #include "vm/type_accessors_proto.h"
+#include "vm/type_coproc_proto.h"
 #include "vm/type_datetime_proto.h"
 #include "vm/type_error_proto.h"
 #include "vm/type_fd_proto.h"
@@ -527,6 +529,21 @@ static const ValueTypeTab valueTypes[] = {
         .Freer = &VStreamFreer,
         .FreerDec = &VStreamFreerDec,
     ),
+
+    [VCoProc] = ValueTypeTabWithDefaults(
+        .name = S("CoProc"),
+        .Format = vCoProcFormat,
+        .Pretty = vCoProcPretty,
+        .ToJSON = vGenericStrToJSON,
+        .Hash = hashDefaultRef,
+        .Compare = compareDefaultRef,
+        .Close = vCoProcClose,
+        .AsSource = vCoProcAsSource,
+        .AsSink = vCoProcAsSink,
+        .Freer = &VCoProcFreer,
+        .FreerDec = &VCoProcFreerDec,
+    ),
+
 
     [VDir] = ValueTypeTabWithDefaults(
         .name = S("Dir")

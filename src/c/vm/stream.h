@@ -176,3 +176,5 @@ ExValues CaptureClose(Capture *c);
 IMPLEMENT_PROTO(SrcImp,  EmptySrcImp,  Empty);
 IMPLEMENT_PROTO(SinkImp, EmptySinkImp, Empty);
 
+Value WrapSource(Zone *z, SrcImp  imp, ARC CONSUME *arc, Job closer);
+Value WrapSink  (Zone *z, SinkImp imp, ARC CONSUME *arc, Job closer);

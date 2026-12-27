@@ -37,6 +37,8 @@ void FinalizeSource(Source *src) {
     MClean(&src->batch);
     free(src->buf.a);
     ARCFree(src->currentARC);
+    ARCFree(src->arc);
+    *src = (Source){};
 }
 
 Source SourceSaveState(Source *src) {
@@ -47,7 +49,6 @@ Source SourceSaveState(Source *src) {
 }
 
 void SourceRestoreState(Source *src, Source *storage) {
-    ARCFree(src->arc);
     FinalizeSource(src);
     *src = *storage;
 }

@@ -81,10 +81,9 @@ i8 vFDCompare(Value a, Value b) {
     return CMP(sa->fd, sb->fd);
 }
 
-Error vFDClose(Value CONSUME in) {
-    defer { VRelease(in); }
+static Error vFDCloseJob(void *self) {
+    struct SFD *s = self;
 
-    struct SFD *s = (void *)in.ref.ptr;
     if (Atomic(test_and_set, Relaxed, &s->closed)) {
         // already closed
         return NoError;
@@ -94,9 +93,18 @@ Error vFDClose(Value CONSUME in) {
     }
     return NoError;
 }
+IMPLEMENT_CUSTOM(Job, vFDCloser, Stored)
+    .Do = vFDCloseJob,
+END_IMPLEMENT
+
+Error vFDClose(Value CONSUME in) {
+    defer { VRelease(in); }
+
+    return vFDCloseJob((void *)in.ref.ptr);
+}
 
 void sFDFree(void *self) {
-    FREE(vFDClose((Value){ .ref.ptr = self }));
+    FREE(vFDCloseJob(self));
     ZFree(self);
 }
 IMPLEMENT_CUSTOM(Freer, VFDFreer, Stored)

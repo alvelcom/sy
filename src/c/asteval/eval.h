@@ -45,6 +45,10 @@ typedef struct {
 } ClosRunner;
 TYPE_INFO_PROTO(ClosRunner);
 
+typedef struct {
+    Cmd cmd;
+    Value location; // call site location
+} CoProcMod;
 typedef struct { Cmd cmd; } HelpMod;
 typedef struct { Cmd cmd; } HoldMod;
 typedef struct { Cmd cmd; } HoldErrMod;
@@ -58,6 +62,7 @@ typedef struct { Cmd cmd; } ToErrMod;
 typedef struct { Cmd cmd; } TryMod;
 typedef struct { Cmd cmd; } OKMod;
 typedef struct { Cmd cmd; } FailsMod;
+TYPE_INFO_PROTO(CoProcMod);
 TYPE_INFO_PROTO(HelpMod);
 TYPE_INFO_PROTO(HoldMod);
 TYPE_INFO_PROTO(HoldErrMod);
@@ -71,6 +76,7 @@ TYPE_INFO_PROTO(ToErrMod);
 TYPE_INFO_PROTO(TryMod);
 TYPE_INFO_PROTO(OKMod);
 TYPE_INFO_PROTO(FailsMod);
+IMPLEMENT_PROTO(Cmd, CoProcModCmd, CoProcMod);
 IMPLEMENT_PROTO(Cmd, HelpModCmd, HelpMod);
 IMPLEMENT_PROTO(Cmd, HoldModCmd, HoldMod);
 IMPLEMENT_PROTO(Cmd, HoldErrModCmd, HoldErrMod);
