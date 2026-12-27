@@ -45,7 +45,7 @@ typedef enum {
 typedef struct FuncRouter {
     Str         name;
     Strs        names;
-    FuncRouters childs;    
+    FuncRouters childs;
     FuncDef    *func;
 } FuncRouter;
 
@@ -61,7 +61,7 @@ typedef struct Scope {
     Str name; // for debugging purposes
     Str funcName;
     Str scriptName; // set only for scripts, not imports
-                     
+
     FileScope *file;
 
     Scope    *parent;

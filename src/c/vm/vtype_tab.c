@@ -537,6 +537,7 @@ static const ValueTypeTab valueTypes[] = {
         .ToJSON = vGenericStrToJSON,
         .Hash = hashDefaultRef,
         .Compare = compareDefaultRef,
+        .Index = vCoProcIndex,
         .Close = vCoProcClose,
         .AsSource = vCoProcAsSource,
         .AsSink = vCoProcAsSink,

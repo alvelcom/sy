@@ -26,7 +26,6 @@
 const Strs SyModifiers = CONST_SLICE(Strs,
      S("help"),
 
-     S("coproc!"),
      S("hold!"),
      S("holderr!"),
      S("ignore!"),
@@ -34,6 +33,7 @@ const Strs SyModifiers = CONST_SLICE(Strs,
      S("mute!"),
      S("noerr!"),
      S("noout!"),
+     S("spawn!"),
      S("time!"),
      S("toerr!"),
      S("try!"),
@@ -1283,10 +1283,6 @@ static Cmd modifyCmd(Arena *a, Strs mods, Cmd cmd, SourceRange range) {
         ARENA_NEW(a, HelpMod, out) { cmd };
         return MkIface(HelpModCmd, out);
     }
-    if (StrEqual(head, S("coproc!"))) {
-        ARENA_NEW(a, CoProcMod, out) { cmd, MkSourceRange(range) };
-        return MkIface(CoProcModCmd, out);
-    }
     if (StrEqual(head, S("hold!"))) {
         ARENA_NEW(a, HoldMod, out) { cmd };
         return MkIface(HoldModCmd, out);
@@ -1314,6 +1310,10 @@ static Cmd modifyCmd(Arena *a, Strs mods, Cmd cmd, SourceRange range) {
     if (StrEqual(head, S("noout!"))) {
         ARENA_NEW(a, NoOutMod, out) { cmd };
         return MkIface(NoOutModCmd, out);
+    }
+    if (StrEqual(head, S("spawn!"))) {
+        ARENA_NEW(a, SpawnMod, out) { cmd, MkSourceRange(range) };
+        return MkIface(SpawnModCmd, out);
     }
     if (StrEqual(head, S("time!"))) {
         ARENA_NEW(a, TimeMod, out) { cmd };

@@ -67,8 +67,6 @@ Error vCoProcClose(Value CONSUME in) {
 
     SCoProc *s = (void *)in.ref.ptr;
     ThreadControlStop(&s->tc, TSCancelled);
-    VClose(MBorrow(&s->input));
-    VClose(MBorrow(&s->output));
     return NoError;
 }
 
@@ -92,10 +90,29 @@ IMPLEMENT_CUSTOM(Freer, VCoProcFreerDec, Stored)
     .Free = sCoProcFreeDec,
 END_IMPLEMENT
 
+Value vCoProcIndex(Value CONSUME in, Value field) {
+    SCoProc *s = (void *)in.ref.ptr;
+    defer { VRelease(in); }
+    VTRY(EXPECT_VSTR(field));
+
+    Str name = VStrRef(&field);
+    if (StrEqual(name, S("input"))) {
+        return VReference(s->input.v);
+    }
+    if (StrEqual(name, S("output"))) {
+        return VReference(s->output.v);
+    }
+    return PackIface(ErrBadKey);
+}
 T3(SrcImp, ARCPtr, Error) vCoProcAsSource(Value CONSUME in) {
     SCoProc *s = (void *)in.ref.ptr;
     defer { VRelease(in); }
 
+    if (VZero(s->output.v)) {
+        return (T3(SrcImp, ARCPtr, Error)){
+            ._3 = Errorf("coproc", "coproc already has an output")
+        };
+    }
     return VTypeTab(s->output.v)->AsSource(MBorrow(&s->output));
 }
 
@@ -108,6 +125,5 @@ T3(SinkImp, ARCPtr, Error) vCoProcAsSink(Value CONSUME in) {
             ._3 = Errorf("coproc", "coproc already has an input")
         };
     }
-
     return VTypeTab(s->input.v)->AsSink(MBorrow(&s->input));
 }

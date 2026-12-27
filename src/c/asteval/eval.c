@@ -2275,8 +2275,8 @@ void *coProcThread(void *voidArg) {
     return NULL;
 }
 
-static Error coProcModCmd(void *self, VM *vm) {
-    CoProcMod *mod = self;
+static Error spawnModCmd(void *self, VM *vm) {
+    SpawnMod *mod = self;
     Value func = MkWrapCmd(vm, PackIface(mod->cmd), mod->location);
     TRY(AS(func, Error));
 
@@ -2606,8 +2606,8 @@ static Error failsModCmd(void *self, VM *vm) {
     return SinkPut(&vm->out, MkBool(result));
 }
 
-IMPLEMENT(Cmd, CoProcMod)
-    .Run = coProcModCmd,
+IMPLEMENT(Cmd, SpawnMod)
+    .Run = spawnModCmd,
 END_IMPLEMENT
 IMPLEMENT(Cmd, HelpMod)
     .Run = helpModCmd,
