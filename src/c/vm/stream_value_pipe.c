@@ -21,37 +21,35 @@ Pipe InitPipe(u32 size, StreamItem ring[size], Freer onFullClose) {
 
 static Error push(Pipe *pipe, StreamItem item) {
     NSyncMuLock(&pipe->lock);
-    defer { NSyncMuUnlock(&pipe->lock); }
 
     u32 w;
-    for (u32 i = 0; ; i++) {
-        if (pipe->readClosed) {
+    for (;;) {
+        if (pipe->readClosed || pipe->writeClosed) {
+            NSyncMuUnlock(&pipe->lock);
             FreeStreamItem(item);
             return ErrEnough;
         }
 
-        w = Atomic(load_n, Relaxed, &pipe->w);
-        u32 r = Atomic(load_n, Acquire, &pipe->r);
+        w = pipe->w;
+        u32 r = pipe->r;
         if (w != r + pipe->n) {
             break;
         }
 
         if (IsThreadCanceled()) {
+            NSyncMuUnlock(&pipe->lock);
             FreeStreamItem(item);
             return ErrInterrupted;
         }
 
-        if (i < 64) {
-            AtomicYield();
-            continue;
-        }
         NSyncCVWait(&pipe->canWrite, &pipe->lock, ThreadStopNote());
     }
 
     u32 idx = w % pipe->n;
     pipe->ring[idx] = item;
 
-    Atomic(store_n, Release, &pipe->w, w + 1);
+    pipe->w = w + 1;
+    NSyncMuUnlock(&pipe->lock);
     NSyncCVBroadcast(&pipe->canRead);
     return NoError;
 }
@@ -75,14 +73,14 @@ static StreamItem next(void *self) {
     NSyncMuLock(&pipe->lock);
 
     u32 r, w;
-    for (u32 i = 0; ; i++) {
+    for (;;) {
         if (IsThreadCanceled()) {
             NSyncMuUnlock(&pipe->lock);
             return (StreamItem){ PackIface(ErrInterrupted) };
         }
 
-        r = Atomic(load_n, Relaxed, &pipe->r);
-        w = Atomic(load_n, Acquire, &pipe->w);
+        r = pipe->r;
+        w = pipe->w;
         if (w != r) {
             break;
         }
@@ -90,11 +88,6 @@ static StreamItem next(void *self) {
         if (pipe->writeClosed) {
             NSyncMuUnlock(&pipe->lock);
             return (StreamItem){ PackIface(ErrEOF) };
-        }
-
-        if (i < 64) {
-            AtomicYield();
-            continue;
         }
 
         NSyncCVWait(&pipe->canRead, &pipe->lock, ThreadStopNote());
@@ -125,7 +118,7 @@ static StreamItem next(void *self) {
     }
 
     pipe->ring[idx] = (StreamItem){};
-    Atomic(store_n, Release, &pipe->r, r + 1);
+    pipe->r = r + 1;
     NSyncMuUnlock(&pipe->lock);
     NSyncCVBroadcast(&pipe->canWrite);
 
@@ -143,30 +136,36 @@ static void pipeFree(void *self) {
 
 static Error pipeWriteClose(void *self) {
     Pipe *pipe = self;
+    {
+        NSyncMuLock(&pipe->lock);
+        defer { NSyncMuUnlock(&pipe->lock); }
 
-    NSyncMuLock(&pipe->lock);
-    defer { NSyncMuUnlock(&pipe->lock); }
-
-    pipe->writeClosed = true;
+        pipe->writeClosed = true;
+    }
+    NSyncCVBroadcast(&pipe->canWrite);
+    NSyncCVBroadcast(&pipe->canRead);
     return NoError;
 }
 
 static Error pipeReadClose(void *self) {
     Pipe *pipe = self;
+    {
+        NSyncMuLock(&pipe->lock);
+        defer { NSyncMuUnlock(&pipe->lock); }
 
-    NSyncMuLock(&pipe->lock);
-    defer { NSyncMuUnlock(&pipe->lock); }
+        if (pipe->readClosed) {
+            return NoError;
+        }
 
-    if (pipe->readClosed) {
-        return NoError;
+        pipe->readClosed = true;
+        for (u32 i = pipe->r; i != pipe->w; i++) {
+            u32 idx = i % pipe->n;
+            FreeStreamItem(pipe->ring[idx]);
+            pipe->ring[idx] = (StreamItem){};
+        }
     }
-
-    pipe->readClosed = true;
-    for (u32 i = pipe->r; i != pipe->w; i++) {
-        u32 idx = i % pipe->n;
-        FreeStreamItem(pipe->ring[idx]);
-        pipe->ring[idx] = (StreamItem){};
-    }
+    NSyncCVBroadcast(&pipe->canWrite);
+    NSyncCVBroadcast(&pipe->canRead);
     return NoError;
 }
 
