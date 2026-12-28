@@ -470,7 +470,8 @@ static void child(
     const char *dir,
     char *argv[],
     char *env[],
-    int statusPipe
+    int statusPipe,
+    bool background
 ) {
     int code = 0;
     // response contains a binary errno code followed by a message
@@ -478,17 +479,22 @@ static void child(
     BytesWrite(&response, (Bytes){ (void *)&code, sizeof(code) });
 
     errno = 0;
-    dup2(stdin, 0);
-    dup2(stdout, 1);
-    dup2(stderr, 2);
+    errno == 0 && dup2(stdin, 0);
+    errno == 0 && dup2(stdout, 1);
+    errno == 0 && dup2(stderr, 2);
     if (errno) {
         code = errno;
         BytesWrite(&response, B("can't duplicate file descriptors"));
         goto reportError;
     }
 
-    environ = env;
+    if (background && setpgid(0, 0) != 0) {
+        code = errno;
+        BytesWrite(&response, B("can't set process group"));
+        goto reportError;
+    }
 
+    environ = env;
 
     if (
         sigaction(SIGPIPE, &(struct sigaction){ .sa_handler = SIG_DFL }, NULL)
@@ -647,7 +653,7 @@ static Error systemRun(void *self, VM *vm) {
     case 0:
         child(
             in._1, out._1, err_._1, VDirRef(vm->cwd.v).a,
-            argv.a, envs.a, statusPipe[1]
+            argv.a, envs.a, statusPipe[1], vm->background
         );
         PANICF("not reachable");
     case -1:

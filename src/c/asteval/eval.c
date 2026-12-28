@@ -2313,6 +2313,7 @@ static Error spawnModCmd(void *self, VM *vm) {
     coproc->vm.out.arc = output.writeFreer;
     coproc->vm.err.imp = vm->err.imp;
     coproc->vm.err.arc = ARCClone(vm->err.arc);
+    coproc->vm.background = true;
 
     // One reference is used by the thread itself
     Value result = VReference(cp);

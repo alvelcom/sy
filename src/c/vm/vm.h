@@ -66,6 +66,7 @@ typedef struct ALIGN_CACHE_LINE VM {
 
     VMStat stat;
     bool   inEnabled;
+    bool   background;
 } VM;
 
 void InitVM(VM *vm, Global *global);
