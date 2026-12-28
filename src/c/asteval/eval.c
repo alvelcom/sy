@@ -2320,7 +2320,7 @@ static Error spawnModCmd(void *self, VM *vm) {
 
     pthread_attr_t attr;
     i32 code = pthread_attr_init(&attr);
-    if (code) goto cantThread;
+    if (code) goto cantInit;
 
     code = pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
     if (code) goto cantThread;
@@ -2331,6 +2331,8 @@ static Error spawnModCmd(void *self, VM *vm) {
     return SinkPut(&vm->out, result);
 
 cantThread:
+    pthread_attr_destroy(&attr);
+cantInit:
     VRelease(result);
     VRelease(cp);
     return Errorf("pipe", "can't create a thread: %v", ErrNo(code));
