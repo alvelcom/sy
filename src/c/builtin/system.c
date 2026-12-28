@@ -479,9 +479,9 @@ static void child(
     BytesWrite(&response, (Bytes){ (void *)&code, sizeof(code) });
 
     errno = 0;
-    errno == 0 && dup2(stdin, 0);
-    errno == 0 && dup2(stdout, 1);
-    errno == 0 && dup2(stderr, 2);
+    if (errno == 0) dup2(stdin, 0);
+    if (errno == 0) dup2(stdout, 1);
+    if (errno == 0) dup2(stderr, 2);
     if (errno) {
         code = errno;
         BytesWrite(&response, B("can't duplicate file descriptors"));
