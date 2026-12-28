@@ -2289,7 +2289,7 @@ static Error spawnModCmd(void *self, VM *vm) {
         inputFreer = ARCClone(vm->in.arc);
     } else {
         struct PipeARCs inPipe = mkValuePipe();
-        input = WrapSink(vm->zone, inPipe.write, inPipe.writeFreer, inPipe.readCloser);
+        input = WrapSink(vm->zone, inPipe.write, inPipe.writeFreer, inPipe.writeCloser);
         inputImp = inPipe.read;
         inputFreer = inPipe.readFreer;
     }
