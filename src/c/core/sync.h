@@ -111,7 +111,7 @@ ThreadUsage ThreadGetUsage();
 void ThreadSetName(ZStr name);
 
 struct rusage;
-Error WaitPID(pid_t pid, int *status, struct rusage *usage);
+Error WaitPID(pid_t pid, bool background, int *status, struct rusage *usage);
 
 static inline void NSyncMuLock(NSyncMu *mu) {
     nsync_mu_lock(&mu->mu);

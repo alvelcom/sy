@@ -669,7 +669,7 @@ static Error systemRun(void *self, VM *vm) {
 
     struct rusage usage = {};
     int status = 0;
-    Error waitErr = WaitPID(pid, &status, &usage);
+    Error waitErr = WaitPID(pid, vm->background, &status, &usage);
     if (waitErr.tab) {
         return ErrJoin3(waitErr, beforeErr, JobsRun(afterWait));
     }

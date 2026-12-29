@@ -196,18 +196,19 @@ void RemoveCancelHandlers() {
     }
 }
 
-Error WaitPID(pid_t pid, int *status, struct rusage *usage) {
+Error WaitPID(pid_t pid, bool background, int *status, struct rusage *usage) {
     for (;;) {
         pid_t result = wait4(pid, status, WNOHANG, usage);
         if (result > 0) {
             return NoError;
         }
 
+        pid_t arg = background ? -pid : pid;
         switch (ThisThread->status) {
         case TSRunning:   break;
         case TSUserINT:   break;
-        case TSCancelled: kill(pid, SIGTERM); break;
-        case TSForceStop: kill(pid, SIGKILL); break;
+        case TSCancelled: kill(arg, SIGTERM); break;
+        case TSForceStop: kill(arg, SIGKILL); break;
         case TSStopped:   Panicf("WaitPID: bad thread state: TSStopped");
         }
 
